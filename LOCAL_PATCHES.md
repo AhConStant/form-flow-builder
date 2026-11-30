@@ -631,3 +631,34 @@ Web 端有「选取」按钮，**移动端一个都没有**——`build_mobile()
 **验证**：`spec_信息数据提取审核申请.json` 复制一份、把一个 `datepicker` 改成 `datetimepicker` →
 双端生成 + 校验全过（Web `dateTimeType: datetime`、移动 `defVal: currentDateTime`、66 属性按字母序）。
 707 归一化 md5 未变（`63ec4a74…`），说明既有产线零影响。
+
+## P20 · 「自动处理②」默认勾选（`isAppearedAuto=true`，2026-11-30，规则 R33）
+
+**问题**：用户截图指出导入后「步骤处理人 → 自动处理」第②项
+**「处理人在其它步骤已处理过流程（排除申请人步骤）」没勾上**，每个节点都要在平台上手工补一遍。
+
+**实证**（4 份平台导出件）
+
+- 801 收文 (2)(3)：7 个节点 `isAppearedAuto` 全 `true`；
+- 801 收文最早那份、403 胸牌、422 信息系统：全 `false`；
+- 同组其余字段（`isInitiatorAuto` / `isPrevHandlerAuto` / `isCurHandlerAuto` / `isSpecificSteps` /
+  `isReplaceAutoHandle` / `samePeopleAutoCommentType` / `samePeopleAutoFillBackType`）四份完全一致。
+  → ②不是平台默认值，是用户逐节点勾的；生成器必须显式写 `true`。
+
+**补丁位置**
+
+1. `assets/flow_node_defaults.json` → `part.isAppearedAuto`: `false` → `true`。
+2. `scripts/build_export.py`：
+   - 新增模块级 `AUTO_HANDLE_KEYS`（spec 短名 → 平台字段名）；
+   - `build_steps()` 收集 `graph.nodes[].autoHandle`（`_auto` / `_auto_label`），逐项写进 `FlowStepPart`；
+   - 自检硬校验：未被 `autoHandle.appeared:false` 关掉的节点，`isAppearedAuto` 必须为 `true`。
+3. 文档：`references/flow-export.md` 新增「自动处理五选项」一节（八个字段的界面文案对照）；
+   `references/spec-format.md` 加 `graph.nodes[].autoHandle`；`references/action-icons.md` 新增 **R33**；
+   `SKILL.md` 规则数 34 → 35。
+
+**验证**：`spec_公文发文.json` 重生成 → 18 个 `FlowStepPart` 全 `isAppearedAuto=true`，自检 OK；
+与 801 (3) 的 `FlowStepPart` 逐键比对，**仅剩两条公文意见回填字段不同**（待确认，见下）。
+
+**附带发现（未改，等用户确认）**：`defaultCommentBackfillMode`（801=9 / 403·422=0）与
+`isRejectCommentFillBack`（801=True / 403·422=False）——只有公文流程不一样，怀疑是公文要回填意见，
+普通表单不回填。当前生成器写 0/False（与 403·422 一致），公文包要不要改成 9/True 需用户定。

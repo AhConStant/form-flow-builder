@@ -39,6 +39,25 @@ NEW_KEYS_PROPS = "isBuildByCode"
 NODE_DEFAULTS = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "flow_node_defaults.json")
 
+# 「步骤处理人 → 自动处理」那组勾选框的字段名（用户 2026-11-30 截图指出②必须勾上）：
+#   ①处理人为流程发起人                       isInitiatorAuto
+#   ②处理人在其它步骤已处理过流程             isAppearedAuto   ← 默认 True
+#   ③处理人是上一步骤/流程正在处理人           isPrevHandlerAuto / isCurHandlerAuto
+#   ④处理人为具体步骤处理人                   isSpecificSteps + autoHandleSpecificSteps
+# 依据：平台 801 收文 (2)(3) 两份导出件里 7 个节点全是 isAppearedAuto=True（(1) 是 False，
+# 说明这是用户在平台上逐节点勾的，不是平台默认）。spec 节点写 autoHandle:{...} 可逐项覆盖。
+AUTO_HANDLE_KEYS = {
+    "initiator": "isInitiatorAuto",
+    "appeared": "isAppearedAuto",
+    "prevHandler": "isPrevHandlerAuto",
+    "curHandler": "isCurHandlerAuto",
+    "specificSteps": "isSpecificSteps",
+    "specificStepsList": "autoHandleSpecificSteps",
+    "sameCommentType": "samePeopleAutoCommentType",
+    "fillBackType": "samePeopleAutoFillBackType",
+    "replaceAuto": "isReplaceAutoHandle",
+}
+
 
 def load_node_defaults():
     """平台流程节点的完整默认键（FlowStep 200 / FlowStepPart 96），缺文件就退回精简版。"""
@@ -682,6 +701,13 @@ def build_steps(form, flow_id, step_base, con_base, part_base, web=None):
     # 只认 spec 里显式标了 parallel 的分叉节点——二选一出口和并行长一个样，不能靠拓扑猜。
     _only = {n["name"] for n in ((form.get("graph") or {}).get("nodes") or [])
              if isinstance(n, dict) and n.get("parallel")}
+    # spec 节点级「自动处理」覆盖：graph.nodes[].autoHandle = {appeared: false, ...}
+    _auto = {n["name"]: n["autoHandle"]
+             for n in ((form.get("graph") or {}).get("nodes") or [])
+             if isinstance(n, dict) and isinstance(n.get("autoHandle"), dict)}
+    _auto_label = {(n.get("label") or strip_no(n["name"])): n["autoHandle"]
+                   for n in ((form.get("graph") or {}).get("nodes") or [])
+                   if isinstance(n, dict) and isinstance(n.get("autoHandle"), dict)}
     rows, _parallel, _moved = insert_shunt_converg(rows, labels, only=_only)
     for (a, old), new in _moved.items():
         lab = labels.pop((a, old), None)
@@ -756,6 +782,11 @@ def build_steps(form, flow_id, step_base, con_base, part_base, web=None):
         part = copy.deepcopy(defaults["part"])
         part.update({"FlowID": flow_id, "StepID": step_base + i,
                      "DrawID": draw, "ID": part_base + i})
+        # 「自动处理」逐项覆盖（默认值在 assets/flow_node_defaults.json，②=True）
+        ah = _auto.get(r["name"]) or _auto_label.get(r.get("label") or strip_no(r["name"])) or {}
+        for sk, pk in AUTO_HANDLE_KEYS.items():
+            if sk in ah:
+                part[pk] = ah[sk]
         parts.append(part)
         outs = r["to"]
         # 该判断是否已有分支带语义名（例如折叠成连线文字的执行动作步骤名）。
@@ -1387,6 +1418,19 @@ def main(argv):
             if not nx or nx.get("node") != "nodeFirst" or nx.get("actualName") != "申请人":
                 hard.append("流程开头必须是「开始 → 申请人」（当前「开始 → %s」）"
                             % (nx.get("actualName") if nx else "空"))
+
+        # 自动处理②「处理人在其它步骤已处理过流程」必须勾上（用户 2026-11-30 指出，
+        # 801 (2)(3) 导出件全节点 True）；spec 显式写 appeared:false 的节点除外。
+        _nm = {s["StepID"]: s.get("actualName") for s in back["FlowExportData"]["FlowStep"]}
+        _off = {n.get("label") or strip_no(n["name"])
+                for n in ((form.get("graph") or {}).get("nodes") or [])
+                if isinstance(n, dict) and isinstance(n.get("autoHandle"), dict)
+                and n["autoHandle"].get("appeared") is False}
+        miss = [p["StepID"] for p in back["FlowExportData"]["FlowStepPart"]
+                if _nm.get(p["StepID"]) not in _off and p.get("isAppearedAuto") is not True]
+        if miss:
+            hard.append("自动处理②未勾选（isAppearedAuto≠true）：StepID %s"
+                        % ",".join(str(x) for x in miss))
 
         if pending:
             print("     自检：移动 %d 控件 / 流程图 %d 节点 / 判断条件 %d 条  %s"

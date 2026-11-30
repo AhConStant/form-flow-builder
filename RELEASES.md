@@ -6,6 +6,22 @@
 - 次版本：新增能力、新增参考文档、兼容现有用法。
 - 修订号：缺陷修复、脚本稳定性、规则补充。
 
+## 1.3.13 - 2026-11-30
+
+用户截图指出：导入后「步骤处理人 → 自动处理」第②项**「处理人在其它步骤已处理过流程
+（排除申请人步骤）」没有勾上**，每个节点都要手工补。补上默认值，并把这条写成规则 R33。
+
+- 实证 4 份平台导出件：801 收文 (2)(3) 的 7 个节点 `FlowStepPart.isAppearedAuto` 全 `true`；
+  801 最早那份、403 胸牌、422 信息系统全 `false` → 这是逐节点勾的，不是平台默认，生成器必须显式写。
+- `assets/flow_node_defaults.json`：`part.isAppearedAuto` 默认改 `true`（其余七个自动处理字段不动）。
+- `scripts/build_export.py`：新增 `AUTO_HANDLE_KEYS`；`graph.nodes[].autoHandle` 可逐项覆盖
+  （如 `{"appeared": false}`）；自检加硬校验，未显式关闭的节点该字段必须为 `true`。
+- 文档：`flow-export.md` 新增「自动处理五选项」对照表（界面文案 ↔ 字段 ↔ 默认值）；
+  `spec-format.md` 加 `autoHandle`；`action-icons.md` 新增 **R33**（通用区 14 → 15 条）。
+- 验证：`spec_公文发文.json` 重生成，18 个节点全 `isAppearedAuto=true`，自检 OK；
+  与 801 (3) 的 `FlowStepPart` 逐键比对，只剩 `defaultCommentBackfillMode` / `isRejectCommentFillBack`
+  两条公文意见回填字段不同（未改，待用户确认是否公文包一律 9/True）。
+
 ## 1.3.12 - 2026-11-30
 
 第三份 801 收文导出件（`… (3).json`）解析结论：**意见框（FlowFormSet 的 `isComment:true` 行）是可选的**。

@@ -251,6 +251,27 @@ spec 侧写法见 `spec-format.md` 的「判断条件」；`build_export.build_c
 实测：`FlowStep` 只有 6 个节点，`FlowStepPart` 却有 **10 条**（`StepID` 64554–64563）——
 画布上删掉的节点，`FlowStep` 删了但 `Part` 留着。**节点数以 `FlowStep` 为准**，`Part` 只按 `StepID` 关联查询。
 
+## 自动处理五选项（`FlowStepPart`）
+
+平台上「步骤处理人 → 当某步骤处理人已处理过流程时，可设置是否自动处理」这一组勾选框，
+在导出包里落在 `FlowStepPart` 上：
+
+| 界面选项 | 字段 | 默认 |
+|---|---|---|
+| ①处理人为流程发起人（发起人即【申请人步骤】处理人） | `isInitiatorAuto` | false |
+| ②处理人在其它步骤已处理过流程（排除申请人步骤） | `isAppearedAuto` | **true** |
+| ③处理人是上一步骤处理人（非自动执行步骤且已处理，排除申请人） | `isPrevHandlerAuto` | false |
+| ④处理人为流程正在处理人（排除申请人步骤） | `isCurHandlerAuto` | false |
+| ⑤处理人为具体步骤处理人 | `isSpecificSteps` + `autoHandleSpecificSteps` | false |
+| 待办步骤与目标步骤同一处理人时的意见来源 | `samePeopleAutoCommentType`（0=目标步骤的意见） | 0 |
+| 待办人员被替换时是否自动处理 | `isReplaceAutoHandle`（0=不自动处理） | 0 |
+| 符合自动处理规则时是否回填意见到表单 | `samePeopleAutoFillBackType`（9=不回填） | 9 |
+
+**②必须勾上（`isAppearedAuto=true`）**：801 收文的 (2)(3) 两份导出件里 7 个节点全是 `true`，
+最早那份 (1) 全是 `false` —— 说明是平台上逐节点勾的、平台不会自动补；不写，导入后要人工逐个勾
+（用户 2026-11-30 截图指出）。spec 节点可写 `"autoHandle": {"appeared": false}` 单独关掉，
+短名 → 字段名的映射见 `build_export.AUTO_HANDLE_KEYS`。
+
 ## 画布坐标不是单列
 
 线性流程是 `left` 固定、`top` 每次 +120；一旦有分支就变成散点：

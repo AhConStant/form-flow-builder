@@ -232,7 +232,7 @@
   "flowNodeNotInfluenceTrendHandleMode": 9,
   "flowVersion": "1.0",
   "internalDataListCode": "",
-  "isAppearedAuto": false,
+  "isAppearedAuto": true,
   "isCanManualInFlow": false,
   "isCanManualOutFlow": false,
   "isCurHandlerAuto": false,
