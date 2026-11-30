@@ -662,3 +662,31 @@ Web 端有「选取」按钮，**移动端一个都没有**——`build_mobile()
 **附带发现（未改，等用户确认）**：`defaultCommentBackfillMode`（801=9 / 403·422=0）与
 `isRejectCommentFillBack`（801=True / 403·422=False）——只有公文流程不一样，怀疑是公文要回填意见，
 普通表单不回填。当前生成器写 0/False（与 403·422 一致），公文包要不要改成 9/True 需用户定。
+
+## P21 · 09 流程不再插「分流 / 合流」结构节点（2026-11-30，R26 改口径）
+
+**问题**：用户要求「09 流程不要分流合流」。1.3.5 起只要 spec 给分叉节点标 `parallel: true`
+就插一对结构节点，公文发文因此多了「分流 17 / 合流 18」两个框，业务上只是「签发后知会 + 分发」
+两条出线，不需要结构节点。
+
+**改法**：加一层总开关，**默认 false**
+
+1. `scripts/build_export.py` → `build_steps()`：
+   ```python
+   _only = set()
+   if form.get("shuntConverg") is True:
+       _only = {n["name"] for n in (form.get("graph") or {}).get("nodes") or []
+                if isinstance(n, dict) and n.get("parallel")}
+   rows, _parallel, _moved = insert_shunt_converg(rows, labels, only=_only)
+   ```
+   `insert_shunt_converg()` 在 `only` 为空时原样返回（已有逻辑）。
+2. `spec_公文发文.json`：删掉「12 院领导签发」的 `"parallel": true`。
+
+**改后结构**（公文发文）：`12 院领导签发 → 13 / 14 / 15`（三条直连），
+13、14 → 16 结束，16 的 `processPrev = "13,14,15"`；16 节点 / 27 连线 / 4 条件。
+
+**文档**：`action-icons.md` R26 条文改为「默认不插 + 双开关」；`spec-format.md` 加
+`forms[].shuntConverg`；`flow-export.md` 并行章节改写；`SKILL.md` 同步。
+
+**验证**：重生成 + 自检 OK；`流程图_公文发文.png` 按导出包重绘，图上无「分流 / 合流」框，
+16 个节点（开始/申请人/判断×4/审批×5/通知×4/结束）。

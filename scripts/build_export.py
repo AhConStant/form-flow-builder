@@ -537,10 +537,9 @@ def insert_shunt_converg(rows, labels=None, only=None):
     只把两条出线挂在同一个节点上，平台不认并行——导入后流程图缺结构、
     节点属性里也没有 Shunt* 一组键。
 
-    **只给显式声明的分叉节点插**（`graph.nodes[].parallel: true`）：
-    09 流程里审批节点的两条出线绝大多数是「同意 / 返回修改」或「有协同科室 / 无协同科室」
-    这类二选一，靠拓扑分不出来（707 实测：自动插会把二选一误判成并行，
-    34 节点被撑到 38，还多出两个重合的合流）。所以默认关闭，标记了才插。
+    **默认完全不插**（用户 2026-11-30「09 流程不要分流合流」）：09 步骤表流程的多出口
+    就是画布上直连的多条线，不在中间加结构节点。只有 spec 的 `forms[].shuntConverg: true`
+    且该分叉节点标了 `graph.nodes[].parallel: true` 时才插（留给确实要会签并行的非 09 来源）。
 
     标记后仍只把同时满足下面三条的分支算并行：
 
@@ -698,9 +697,14 @@ def build_steps(form, flow_id, step_base, con_base, part_base, web=None):
                     user_lab.add((a.strip(), b.strip()))
     labels.update(_fold_labels)   # 执行动作折叠出来的连线文字
     # 并行分支：折叠完动作再插，避免折叠改变拓扑后对不上（2026-11-27 平台实测）。
-    # 只认 spec 里显式标了 parallel 的分叉节点——二选一出口和并行长一个样，不能靠拓扑猜。
-    _only = {n["name"] for n in ((form.get("graph") or {}).get("nodes") or [])
-             if isinstance(n, dict) and n.get("parallel")}
+    # **09 步骤表流程一律不插分流/合流**（用户 2026-11-30 明确）：09 表里一个节点多条出线
+    # 就是简单的多出口，画布上直连即可，不要在中间加「分流(14)/合流(15)」两个节点。
+    # 只有 spec 的 forms[] 显式写 "shuntConverg": true 时，才按节点 parallel 标记插入
+    # （留给非 09 来源、确实要会签并行的流程）。
+    _only = set()
+    if form.get("shuntConverg") is True:
+        _only = {n["name"] for n in ((form.get("graph") or {}).get("nodes") or [])
+                 if isinstance(n, dict) and n.get("parallel")}
     # spec 节点级「自动处理」覆盖：graph.nodes[].autoHandle = {appeared: false, ...}
     _auto = {n["name"]: n["autoHandle"]
              for n in ((form.get("graph") or {}).get("nodes") or [])
