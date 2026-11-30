@@ -11,7 +11,7 @@ children, class, icon, id, name, properties, type
 生成方式：从 `assets/mobile_view_template.txt` 里同名 `type` 的控件 `copy.deepcopy`，只改 `id` / `properties`。
 **不要手写控件对象**——手写必然丢键或改键序。
 
-## 控件白名单（16 类，与模板一致）
+## 控件白名单（17 类，与模板一致）
 
 | type | 用途 | 移动端渲染 |
 |---|---|---|
@@ -21,7 +21,8 @@ children, class, icon, id, name, properties, type
 | `inputNum` | 数字（金额、份数、人数） | 数字键盘 |
 | `inputNumDisplay` | 数字格式（小写/大写金额、只读汇总） | 数字展示，靠 `displayFormat` 区分 |
 | `sn` | 流水号（自动编号） | 只读编号 |
-| `datepicker` | 日期 / 时间 | 日期选择 |
+| `datepicker` | 日期 | 日期选择 |
+| `datetimepicker` | 日期 + 时分（如「登记时间」） | 日期时间选择 |
 | `radio` | 单选（枚举 2–5 项） | 单选组 |
 | `checkbox` | 多选 | 多选组 |
 | `singleCheckbox` | 单个勾选框（"含周末""是否…"） | 勾选框 |
@@ -122,7 +123,7 @@ children, class, icon, id, name, properties, type
 
 1. 文件头 3 字节为 BOM，JSON 可解析，单行。
 2. 每个元素 7 个基准键且顺序正确；可选键 `bindData`/`oldTableKey`/`oldTableName` 允许出现。
-3. `type` 在白名单内（16 类）。
+3. `type` 在白名单内（17 类）。
 4. `properties` 基准键不缺、无臆造键（可选键仅限 `autoCalc`/`hideFormula`/`snFormula`/`snMode`/`isBuildByCode`）。
 5. `id` 非空且唯一。
 6. `isRequire` 是布尔值。

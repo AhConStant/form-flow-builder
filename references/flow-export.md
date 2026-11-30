@@ -331,6 +331,9 @@ python scripts/build_export.py spec.json --base-export "流程导出_模板.json
 
 规模：7 节点 / 6 连线 / 0 判断 / 0 条件，纯线性。
 
+> 用户 11-30 又给了一份同名导出件（`… (2).json`）：逐键比对**只有 `FlowParticipant` 的顺序与 ID 变了**，
+> 其余完全相同 → 平台导出列表非确定性，参与人按 `DrawID` / `StepID` 关联，**列表顺序无意义**。
+
 | Draw | actualName | node | ActionTypeID | 执行人（FlowParticipant） |
 |---|---|---|---|---|
 | 1 | 开始 | nodeStart | 0 | — |
@@ -412,17 +415,18 @@ python scripts/build_export.py spec.json --base-export "流程导出_模板.json
 **暂不自动写**：`UserID` / `DepID` 是环境内主键，本地拿不到；只写名字能否被平台接受未验证 →
 仍按 R9 在回复里列「建议执行人」清单，让用户在流程设计器里配。
 
-### 公文表单常见控件（`selectData` 已支持，其余两项待补）
+### 公文表单常见控件（`selectData` / `datetimepicker` 已支持，取号按钮待补）
 
 | 业务 | SheetType | buttonType | 关键键 |
 |---|---|---|---|
 | 取号按钮（来文字号「取号」） | `input` | `docword` | `selWordType: "add"`、`bindData` 指向同一字段 |
 | 数据选取（选择来文单位/主题词/科室） | `selectData` | `selectdata` | `selDataSet: {dataTable, filterCondition, dataMapping[{DataField, MapField, Name}]}`，`dataTable` 是目标表名或视图。**已在 1.3.4 支持生成**（spec 写 `selectData` 字段） |
-| 时间选择（登记时间，含时分） | `datetimepicker` | `time` | `dateTimeType: "datetime"` |
+| 时间选择（登记时间，含时分） | `datetimepicker` | `time` | `dateTimeType: "datetime"`。**1.3.11 起支持**（spec 写 `datetimepicker`；Web 写 `dateTimeType:"datetime"`，移动 `defVal` 用 `currentDateTime`） |
 
 801 收文单共 15 行 6 列：来文字号（带取号）、来文机关（+选取）、公文标题、收文编号/来文日期/收文日期、
-公文种类/紧急程度/密级、附件份数、抄送机关、主题词（+选取）、主办/协办/阅文科室（各带选取）、
-附件说明、登记人/登记时间、附件文件（`uploadMode: "swfj"`）。
+公文种类/紧急程度/密级（三条 `select` 都是**内联 options**，不是 `sqlDicType`）、附件份数、抄送机关、
+主题词（+选取）、主办/协办/阅文科室（各带选取）、附件说明、登记人/登记时间（`datetimepicker`，
+Web `defaultVal: "currentDate"`、移动 `defVal: "currentDateTime"`）、附件文件（`uploadMode: "swfj"`）。
 
 ## 发文流程实例（党组发文流程，用户 2026-11-28 提供）
 

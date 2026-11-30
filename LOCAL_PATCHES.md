@@ -599,3 +599,35 @@ Web 端有「选取」按钮，**移动端一个都没有**——`build_mobile()
 
 **实证要点**：移动端 `selectData` **没有** `bindData`/`SheetType`，`label` = `buttonName`，
 回填靠 `selDataSet.dataMapping[].MapField` = 目标字段 `KM00xx`。别照 Web 单元格的写法硬搬。
+
+## P19 · 支持 `datetimepicker`（日期 + 时分，2026-11-30）
+
+**来源**：用户 11-30 又给了一份 `流程导出_801收文流程(2022年版)_v1.0 (2).json`。
+逐键比对后确认与 11-28 那份**只有 `FlowParticipant` 顺序/ID 不同**，其余全等；
+但重新核对表单时发现一个一直没补的类型：**「登记时间」用的是 `datetimepicker`**，
+生成器只认 `datepicker`，spec 写这个类型会直接报「不支持的控件类型」。
+
+**实证结构（801 收文导出件）**
+
+- Web 单元格：`SheetType:"datetimepicker"` + `buttonType:"time"` + `dateTimeType:"datetime"`，
+  `defaultVal:"currentDate"`（与 datepicker 一致，平台没给 `currentDateTime`）。
+- 移动控件：`class=form_layout_tool_datetimepicker`、`name=时间选择`、66 个属性，
+  `defVal:"currentDateTime"`。
+
+**补丁位置**
+
+1. `assets/mobile_view_template.txt`：追加第 17 类 `datetimepicker`（照 801 真实节点，
+   去掉 `oldTableKey`/`oldTableName`，`label` 默认「时间选择」、`defVal` 置空）。
+2. `scripts/build_forms.py`：
+   - `MOBILE_TYPES` / `COLUMN_TYPES` / `ROW_TYPES` 加 `datetimepicker`；
+   - `WEB_BTN` 加 `"datetimepicker": ("time", "datetimepicker")`；
+   - `dateTimeType` 两处（`scell()` 与 `build_web` 补属性）改为按类型取 `date`/`datetime`。
+3. `scripts/validate_form.py`：`WEB_BTN` 副本加同一条（该表与 `build_forms` 是两份，需同步）。
+4. 文档：`web-schema`（类型扩展键 + buttonType 映射）、`field-rules`（精确到时分 → datetimepicker）、
+   `template-schema-xml`（`datetype="time"` → datetimepicker）、`mobile-schema`（17 类）、
+   `spec-format`（17 类 + `range` 只对 datepicker + 列类型）、`flow-export`（801 控件表、两件差异）、
+   `SKILL.md` / `USAGE.md`（模板 17 类）。
+
+**验证**：`spec_信息数据提取审核申请.json` 复制一份、把一个 `datepicker` 改成 `datetimepicker` →
+双端生成 + 校验全过（Web `dateTimeType: datetime`、移动 `defVal: currentDateTime`、66 属性按字母序）。
+707 归一化 md5 未变（`63ec4a74…`），说明既有产线零影响。

@@ -108,10 +108,10 @@
 | 键 | 必填 | 说明 |
 |---|---|---|
 | `label` | 是 | 字段名，照抄源文档 |
-| `type` | 是 | 16 类控件之一，或 `static` / `label` / `selectData` / `blank` |
+| `type` | 是 | 17 类控件之一，或 `static` / `label` / `selectData` / `blank` |
 | `options` | 单选/多选/下拉必填 | 字符串数组，自动转 `[{label,value}]` |
 | `require` | 否 | 单字段覆盖全局必填 |
-| `range` | 否 | 时间范围：写 `true` 时把 `XX起止时间` 自动拆成 `XX开始时间` + 结束控件，中间放原字段名当标题（**不用「至」、结束控件不出标签**，两控件等宽）。字段名含「起止」且类型是 datepicker 时**默认就拆**，不必显式写；写了 `row` 会保留，起止可与科室排进同一行 |
+| `range` | 否 | 时间范围：写 `true` 时把 `XX起止时间` 自动拆成 `XX开始时间` + 结束控件，中间放原字段名当标题（**不用「至」、结束控件不出标签**，两控件等宽）。字段名含「起止」且类型是 datepicker 时**默认就拆**，不必显式写；写了 `row` 会保留，起止可与科室排进同一行。**只对 `datepicker` 生效**，`datetimepicker`（含时分）不拆，起止要写成两个字段 |
 | `bind` | 否 | 强制指定默认值绑定：`user`/`dept`/`date`/`login`/`phone`，覆盖按字段名的自动判定（如「科别」不会命中「科室」关键词，写 `bind: "dept"`）；`bind: "none"` 明确关闭默认值绑定，让源 Word 灰字 `placeholder` 不被「默认：申请人部门」覆盖 |
 | `decimal` | 否 | `inputNum` / `inputNumDisplay` 小数位 |
 | `calc` | 否 | 计算式（→ 属性 `autoCalc`），用 `{字段名}` 占位：`"datediff({开始时间},{结束时间})+1"`、`"sum({费用明细\\金额})"`、`"join({总价})"`。**只有 `input`/`inputNum`/`inputNumDisplay` 支持**，写错类型生成器直接报错。语法见 `formulas.md` |
@@ -148,7 +148,7 @@
 | 键 | 必填 | 说明 |
 |---|---|---|
 | `label` | 是 | 列名，照抄源表 |
-| `type` | 否 | 列控件类型，默认 `input`；可用 `input/textarea/radio/checkbox/singleCheckbox/select/datepicker/inputNum/selectDep` |
+| `type` | 否 | 列控件类型，默认 `input`；可用 `input/textarea/radio/checkbox/singleCheckbox/select/datepicker/datetimepicker/inputNum/selectDep` |
 | `require` | 否 | 默认 `true` |
 | `options` | 单选/多选/下拉必填 | 字符串数组 |
 | `calc` | 否 | 列级计算式：`{列名}` 自动补成 `[tableKey\表名\列名]`，如 `"{单价}*{数量}"`；仅 `input`/`inputNum` 列可用 |

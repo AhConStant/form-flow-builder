@@ -57,6 +57,7 @@ imageOption, onlySelectData, SheetType
 | `approve` | `approveMode` | 且 `showSign: true` |
 | `attachment` | `uploadMode` | 且**不含 `text` 键**（按钮类） |
 | `datepicker` | `dateTimeType: "date"` | 日期型 |
+| `datetimepicker` | `dateTimeType: "datetime"` | 日期 + 时分（801 收文「登记时间」实测；`buttonType` 仍是 `time`） |
 | `singleCheckbox` | `chkSelectValue: "true"`, `chkUnSelectValue: "false"` | |
 | `inputNum`（带计算式） | `decimal: 2` | **只有带 `autoCalc` 的 inputNum 才写 `decimal`**，普通数字格不写 |
 | `inputNumDisplay` | `displayFormat`, `approveDisplayFormat`, `autoCalc` | 取值 `"￥"` / `"RMB"`；`required: false` |
@@ -83,6 +84,7 @@ imageOption, onlySelectData, SheetType
 | 附件 | `upload` | `attachment` |
 | 审批意见 | `approve` | `approve` |
 | 日期 | `time` | `datepicker` |
+| 日期 + 时分 | `time` | `datetimepicker` |
 | 下拉 | `select` | `select` |
 | 单选 | `radio` | `radio` |
 | 多选 | `checkboxgroup` | `checkbox` |

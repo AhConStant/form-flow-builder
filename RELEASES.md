@@ -6,6 +6,27 @@
 - 次版本：新增能力、新增参考文档、兼容现有用法。
 - 修订号：缺陷修复、脚本稳定性、规则补充。
 
+## 1.3.11 - 2026-11-30
+
+解析用户 11-30 给的 801 收文导出件（同名 `… (2).json`），并把唯一的能力缺口补上：
+**`datetimepicker`（日期 + 时分）双端支持**。
+
+- 结构核对：与 11-28 那份逐键比对，**只有 `FlowParticipant` 的顺序与 ID 变了**，其余完全相同
+  → 平台导出列表非确定性，参与人按 `DrawID`/`StepID` 关联，列表顺序无意义。
+  7 节点 / 6 连线 / 0 判断，`FlowFormSet` 2 条（审批「拟办意见」+ 通知「传阅意见」），
+  14 条公文书签，`sheet.approves` 为空 —— 与既有 `flow-export.md` 的 801 实例一致。
+- **新增 `datetimepicker`**：Web 写 `SheetType:"datetimepicker"` + `buttonType:"time"` +
+  `dateTimeType:"datetime"`（`defaultVal` 仍是 `currentDate`）；移动端追加第 17 类模板
+  （照 801 真实节点，66 个属性，`defVal` 走 `currentDateTime`）。
+  `MOBILE_TYPES` / `COLUMN_TYPES` / `ROW_TYPES` / `WEB_BTN` 与 `validate_form.WEB_BTN` 同步。
+- 文档：`web-schema`（类型扩展键 + buttonType 映射）、`field-rules`（精确到时分 → datetimepicker）、
+  `template-schema-xml`（`datetype="time"` 改指 datetimepicker）、`mobile-schema`（17 类）、
+  `spec-format`（类型数、`range` 只对 datepicker、列类型）、`flow-export`（801 控件表标已支持 +
+  两份导出件差异说明）、`SKILL.md` / `USAGE.md` 模板类数。
+- 回归：707 预算调整归一化 md5 仍为 `63ec4a74…`（未受影响）；用「信息数据提取审核申请」把一个
+  `datepicker` 换成 `datetimepicker` 实测双端生成 + 校验通过（Web `dateTimeType:datetime`、
+  移动 `defVal:currentDateTime`）。
+
 ## 1.3.10 - 2026-11-28
 
 立一条发版规矩：**合并推送一律按小版本升级**。纯文档版本，不改生成逻辑。

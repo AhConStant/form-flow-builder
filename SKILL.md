@@ -323,7 +323,7 @@ python scripts/validate_form.py "流程表单/01发文流程(Web视图).txt"
 
 | 路径 | 用途 |
 |---|---|
-| `assets/mobile_view_template.txt` | 移动视图标准模板（16 类控件、属性全集；含 `selectData` 数据选取） |
+| `assets/mobile_view_template.txt` | 移动视图标准模板（17 类控件、属性全集；含 `selectData` 数据选取、`datetimepicker` 日期时间） |
 | `assets/forms_spec.formulas.example.json` | 计算式/大小写金额/条件隐藏/流水号的 spec 示例 |
 | `assets/web_view_template.txt` | Web 视图标准模板（6 列起、17 样式，含重复表/静态说明样式） |
 | `assets/forms_spec.example.json` | spec 示例 |

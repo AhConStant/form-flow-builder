@@ -53,7 +53,7 @@ TemplateSchema
 | `udfNoEnabled="true"` | 禁用（比只读更硬） | 义诊的申请人/科室 | 同上，标为禁用 |
 | `udfhide="true"` | 整控件隐藏 | 意见栏背后的取值 input | 不建可见字段 |
 | `udfhide="[myField\X]!='值'"` | 条件显示 | 上午/下午时段、其他地点 | `hideWhen`，判断项要带 `(值)`：`"{上下午(值)}!='上午'"` |
-| `customtype="date" datetype="date\|time"` | 日期 / 时间控件 | 义诊起止时间 | `datepicker`；`datetype="time"` 只出时分 |
+| `customtype="date" datetype="date\|time"` | 日期 / 时间控件 | 义诊起止时间 | `datetype="date"` → `datepicker`；`datetype="time"`（要时分）→ `datetimepicker`（1.3.11 起） |
 | `formula="sum([a]+[b])"` | 计算式 | 人数合计、放号校验 | `calc`，改成 `{字段名}` 占位；只有 input/inputNum/inputNumDisplay 支持 |
 | `expression="^-?\d+$"` | 正则校验 | 医生/护士人数 | **spec 无对应键**，记入待确认，导入后到平台补 |
 | `condition` + `errortipsonexpression` | 隐藏字段上的条件校验 | 放号方式必填 | 同上；也可建隐藏辅助字段的思路写进配置清单 |

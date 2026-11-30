@@ -41,6 +41,7 @@ WEB_BTN = {
     "inputNumDisplay": ("inputnumdisplay", "inputNumDisplay"),
     "selectDep": ("depselect", "selectDep"),
     "datepicker": ("time", "datepicker"),
+    "datetimepicker": ("time", "datetimepicker"),   # 与 build_forms.WEB_BTN 保持一致
     "select": ("select", "select"),
     "textarea": ("textarea", "textarea"),
     "radio": ("radio", "radio"),

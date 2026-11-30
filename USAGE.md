@@ -142,7 +142,7 @@ form-flow-builder/
 ├─ README.md                   本文件
 ├─ CHANGELOG.md                版本记录
 ├─ assets/
-│  ├─ mobile_view_template.txt 移动视图标准模板（16 类控件）
+│  ├─ mobile_view_template.txt 移动视图标准模板（17 类控件）
 │  ├─ web_view_template.txt    Web 视图标准模板（17 样式）
 │  ├─ forms_spec.example.json  spec 示例
 │  ├─ forms_spec.formulas.example.json  计算式/大小写金额/条件隐藏/流水号示例

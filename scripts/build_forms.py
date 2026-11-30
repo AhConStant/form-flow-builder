@@ -42,8 +42,8 @@ WEB_TPL = os.path.join(TPL_DIR, "web_view_template.txt")
 # class=form_layout_tool_selectData、name=数据选取、label=buttonName、onlySelectData=true，
 # selDataSet 与 Web 端同构（MapField 仍写目标字段的 KM00xx）。
 MOBILE_TYPES = ["input", "label", "textarea", "radio", "checkbox", "singleCheckbox", "select",
-                "datepicker", "inputNum", "inputNumDisplay", "sn", "table", "approve",
-                "attachment", "selectDep", "selectData"]
+                "datepicker", "datetimepicker", "inputNum", "inputNumDisplay", "sn", "table",
+                "approve", "attachment", "selectDep", "selectData"]
 
 # 可带计算式 autoCalc 的类型（平台实测只有这 3 类有该属性）
 FORMULA_TYPES = {"input", "inputNum", "inputNumDisplay"}
@@ -53,11 +53,11 @@ REF_RE = re.compile(r"\{([^{}]+)\}")
 
 # 可以作为重复表列的类型（table/approve/attachment 不能做列）
 COLUMN_TYPES = ["input", "textarea", "radio", "checkbox", "singleCheckbox", "select",
-                "datepicker", "inputNum", "selectDep"]
+                "datepicker", "datetimepicker", "inputNum", "selectDep"]
 
 # 可以放进自定义行（row）的类型：窄控件 + 静态文字
 ROW_TYPES = {"input", "inputNum", "inputNumDisplay", "sn", "select", "selectDep", "datepicker",
-             "singleCheckbox", "radio", "checkbox", "textarea", "static",
+             "datetimepicker", "singleCheckbox", "radio", "checkbox", "textarea", "static",
              "selectData", "blank"}
 
 # 「XX起止时间」→ 主表字段拆成 XX开始时间 + 至 + XX结束时间；重复表列拆成相邻两列
@@ -96,6 +96,7 @@ WEB_BTN = {
     "sn": ("input", "input"),
     "selectDep": ("depselect", "selectDep"),
     "datepicker": ("time", "datepicker"),
+    "datetimepicker": ("time", "datetimepicker"),   # 含时分：801 收文「登记时间」实测
     "select": ("select", "select"),
     "textarea": ("textarea", "textarea"),
     "radio": ("radio", "radio"),
@@ -576,8 +577,8 @@ def build_web_table_cell(c, bind_table, field_no, ncols):
             "localDep": True, "showSign": False, "onlyShowSelected": False,
             "imageScale": "scale", "imageOption": "upload", "onlySelectData": False,
             "SheetType": sheet}
-    if t == "datepicker":
-        cell["dateTimeType"] = "date"
+    if t in ("datepicker", "datetimepicker"):
+        cell["dateTimeType"] = "datetime" if t == "datetimepicker" else "date"
     if not is_auto_column(c) and field_no is not None:
         cell["bindField"] = "KC%04d" % field_no
     return cell
@@ -666,8 +667,8 @@ def build_web(form, wtpl, per_row, meta=None):
             approves.append({"approveName": lab, "approveMode": lab})
         if t == "attachment":
             c["uploadMode"] = f.get("uploadMode", lab)
-        if t == "datepicker":
-            c["dateTimeType"] = "date"
+        if t in ("datepicker", "datetimepicker"):
+            c["dateTimeType"] = "datetime" if t == "datetimepicker" else "date"
         if t == "singleCheckbox":
             c["chkSelectValue"] = "true"
             c["chkUnSelectValue"] = "false"
