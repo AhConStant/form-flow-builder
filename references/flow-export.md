@@ -333,6 +333,16 @@ python scripts/build_export.py spec.json --base-export "流程导出_模板.json
 
 > 用户 11-30 又给了一份同名导出件（`… (2).json`）：逐键比对**只有 `FlowParticipant` 的顺序与 ID 变了**，
 > 其余完全相同 → 平台导出列表非确定性，参与人按 `DrawID` / `StepID` 关联，**列表顺序无意义**。
+>
+> 11-30 10:48 的第三份（`… (3).json`）：**所有控件的 `id` 都重新生成**（每次导出换 uuid，内容一致），
+> `FlowSet` / `FlowStep` / `FlowStepCon` / `FlowStepPart` / `FlowParticipant` / 14 条书签**逐键相同**，
+> 唯一实质差异是 **`FlowFormSet` 从 2 条变 1 条** —— 审批节点（Draw 3）那条「医院办公室拟办意见」
+> 意见框没了，只剩通知节点（Draw 5）的「传阅意见」，且保留的条目 **`ID` 仍是 2、`SortID` 仍是 1**
+> （删掉 `ID=1` 后**平台不重排**）。
+> → **意见框（`isComment:true` 的行）是可选的，审批节点可以一个都没有**。
+> 旁证：党组发文 `sheet.approves` 有 签发 `qf` / 会签 `hq` 两条、`approve` 控件也是两个，
+> 但 `FlowFormSet` 里只有 `fieldCode:"qf"` 一条 —— **连表单里真有意见框控件，也不一定有此行**。
+> 所以别反推「审批节点必须有 FlowFormSet」，缺了不算缺陷。
 
 | Draw | actualName | node | ActionTypeID | 执行人（FlowParticipant） |
 |---|---|---|---|---|
@@ -393,9 +403,10 @@ python scripts/build_export.py spec.json --base-export "流程导出_模板.json
 
 ### 1. 意见框可以和步骤名不同（FlowFormSet）
 
-801 两条绑定：`医院办公室拟办意见`（与步骤同名）、`各院领导阅知、责任科室阅办` → **`传阅意见`**（不同名）。
+801 首两份导出件是两条绑定：`医院办公室拟办意见`（与步骤同名）、`各院领导阅知、责任科室阅办` → **`传阅意见`**（不同名）。
 后者节点类型是**通知**，且表单 sheet 里**没有**「传阅意见」这个控件 —— 说明 `FlowFormSet.fieldCode`
 是流程意见字段名，不要求表单里有同名控件。
+第三份导出件里同名那条已被删掉（只剩「传阅意见」），说明**意见框行可增可减、不是必填**（见上方对比）。
 
 → 生成器已支持：spec 节点写 `"formField": "传阅意见"` 即可显式绑定（不写仍按步骤名全等/宽松匹配，R23）。
 显式声明后，`form_set_ok()` 不再因「表单里有别的意见框」而判不通过。
