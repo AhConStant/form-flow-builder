@@ -54,6 +54,8 @@
 | `graph.nodes[].formField` | 否 | **指定该节点绑哪个意见框**（`FlowFormSet`）。平台允许意见框名 ≠ 步骤名，也可以是表单里没有的流程意见字段（801 收文：`各院领导阅知、责任科室阅办` → `传阅意见`）。不写则按步骤名全等/宽松匹配 |
 | `shuntConverg` | 否 | `true` = **允许**插「分流 / 合流」结构节点，默认 `false`。**09 流程一律不写**（用户 2026-11-30：不要分流合流）；必须同时在分叉节点标 `parallel: true` 才真正插 |
 | `graph.nodes[].parallel` | 否 | `true` = 这个节点的多条出线是**并行**（会签）。**单独标不生效**，要 `forms[].shuntConverg: true` 才会插「分流(nodeIsShunt/14) → 各分支 → 合流(nodeToConverg/15)」；退回边（目标在上方/名字含「返回/退回/终止」）始终直连 |
+| `graph.nodes[].auto` | 否 | `true` = **自动节点**（通知/处理完自动流转，不让人选下一步）。导出后 `optStep=""`、绿色图标、`singleApprove=0` 等一整组参数（802 政务发文 `医院办公室编号及套红`、801 收文 `分发/阅知` 实测）；**`importantShunt` 会穿过它展平**。可选 `autoSelUserRange`: `0`=处理人写死在参与人里（802）/ `1`=按部门角色范围（801，默认） |
+| `graph.nodes[].autoHandle` | 否 | 逐节点改「自动处理」勾选，如 `{"appeared": false}` 单独关掉②；不写则按默认（②=`true`） |
 | `graph.nodes[].autoHandle` | 否 | 「步骤处理人 → 自动处理」覆盖，如 `{"appeared": false}`。**默认 `appeared:true`**（其余四项 false），与 801 收文导出件一致；短名见 `build_export.AUTO_HANDLE_KEYS` |
 | `flow` | 否 | 显式动作序列，覆盖「按 approve 推主线」。字符串按名称自动判类型，也可写 `"条件判断:判断送审科室"` 强制类型；**判断节点后紧跟的两项即左右分支**，再往后是汇聚点。例：`["开始","申请人","判断送审科室","通知执行","科室考核意见","结束"]` |
 
@@ -93,6 +95,20 @@
  "conditions": [{"field": "申请原因", "value": "新入岗人员", "to": "6.1.1 新入岗员工医保物价科处理"}],
  "else": {"to": "7 系统管理员处理", "label": "非新入岗人员"}}
 ```
+
+**流程变量对流程变量**（802 政务发文实测）：不依赖表单字段，也不依赖角色表。用 `flowVar` 替代 `field`/`value`：
+
+```json
+{"name": "4 判断是否科室主任拟稿", "type": "judge",
+ "conditions": [{"flowVar": {"left": "CreatedUserID", "op": "eq", "right": "InitiatorLeaderID"},
+                 "to": "7 判断是否职能科长（正职）", "label": "是（科室主任）"}],
+ "else": {"to": "5 判断是否一级科室科员（含副职）", "label": "否"}}
+```
+
+生成 `leftVarType=FlowVariable` / `leftVarCode=CreatedUserID` / `leftVarName=<@#SYS://CreatedUserID@>`、
+`leftDetailsType=IntUserID`、`leftProbableType=Int`（右值同理），与平台导出件逐键一致。
+常用变量见 `build_export.FLOW_VARS`（`CreatedUserID` / `InitiatorLeaderID` / `CreatedDepID` / `TaskID` / `FlowID`），
+没登记的直接写编码，名称回退成「流程变量」。
 
 注意事项：
 

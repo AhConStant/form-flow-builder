@@ -68,12 +68,16 @@ def load_node_defaults():
 
 
 def normalize_element(el):
-    """把我们的元素整理成平台回写后的形状（9 个顶层键 + properties 补 isBuildByCode）。"""
+    """把我们的元素整理成平台回写后的形状（9 个顶层键 + properties 重新排序）。
+
+    `oldTableKey`/`oldTableName` 是**移动端的字段绑定**（移动元素没有 bindData），
+    由 build_forms.build_mobile 填 KM 号、导出时补主表名，这里必须原样保留。
+    """
     out = {}
     for k in ("children", "class", "icon", "id", "name"):
         out[k] = el.get(k)
-    out["oldTableKey"] = ""
-    out["oldTableName"] = ""
+    out["oldTableKey"] = el.get("oldTableKey", "")
+    out["oldTableName"] = el.get("oldTableName", "")
     pr = dict(el["properties"])
     # 平台导出件里没有 isBuildByCode（回写会丢掉），这里不再补
     out["properties"] = {k: pr[k] for k in sorted(pr)}
@@ -123,6 +127,27 @@ COND_OPS = {"=": "eq", "==": "eq", "eq": "eq", "!=": "ne", "<>": "ne", "ne": "ne
             ">": "gt", "gt": "gt", "<": "lt", "lt": "lt",
             ">=": "ge", "ge": "ge", "<=": "le", "le": "le"}
 LIST_TYPES = ("radio", "checkbox", "select", "selectDep", "multiSelect")
+
+# 常用流程变量：编码 → (中文名, 明细类型, 判断类型)
+# 802 政务发文用「流程发起人ID == 发起人领导ID」判断「是否科室主任本人拟稿」，
+# 比写角色 SQL 更稳（不依赖角色名，也不依赖 priUserRole 表）。
+FLOW_VARS = {
+    "CreatedUserID": ("流程发起人ID", "IntUserID", "Int"),
+    "InitiatorLeaderID": ("发起人领导ID", "IntUserID", "Int"),
+    "CreatedDepID": ("流程发起人部门ID", "Int", "Int"),
+    "TaskID": ("当前任务ID", "Int", "Int"),
+    "FlowID": ("流程ID", "Int", "Int"),
+}
+
+
+def _flow_var(code):
+    """流程变量 → 条件的左/右值（平台写法：FlowVariable + <@#SYS://编码@>）。"""
+    code = str(code or "")
+    name, dtype, ptype = FLOW_VARS.get(code, ("流程变量", "Str", "Str"))
+    return {"type": "FlowVariable", "code": code,
+            "name": "<@#SYS://%s@>" % code,
+            "desc": "流程变量：" + name,
+            "details": dtype, "probable": ptype}
 
 
 def cond_blank():
@@ -278,10 +303,18 @@ def build_conditions(form, steps, code_map, flow_id, start_id, redirect=None, ro
             field = c.get("field") or c.get("left")
             to = c.get("to")
             sql = c.get("sql")           # 表单字段表达不了的判断：左常量 vs 右 SQL 计数
-            if not to or (not field and not sql):
+            fv = c.get("flowVar")        # 流程变量 vs 流程变量（802 实测）
+            if not to or (not field and not sql and not fv):
                 warns.append("判断「%s」有条件缺 field/to，已跳过" % s["actualName"])
                 continue
-            if sql:
+            right = None
+            if fv:
+                lv, rv = fv.get("left") or fv.get("var"), fv.get("right")
+                if not lv or not rv:
+                    warns.append("判断「%s」的 flowVar 缺 left/right，已跳过" % s["actualName"])
+                    continue
+                left, right = _flow_var(lv), _flow_var(rv)
+            elif sql:
                 const = c.get("const", 0)
                 left = {"type": "ConstantVariable", "code": str(const),
                         "name": "<@%%Int://%s@>" % const, "desc": "常量变量：%s" % const,
@@ -293,19 +326,23 @@ def build_conditions(form, steps, code_map, flow_id, start_id, redirect=None, ro
             dst = resolve(to, s["actualName"])
             if dst is None:
                 continue
-            op = c.get("op") or c.get("compareType")
+            op = c.get("op") or (fv.get("op") if fv else None) or c.get("compareType")
             vals = _cond_values(c.get("value")) or (
-                [c.get("label") or c.get("note") or "SQL条件"] if sql else [])
+                [c.get("label") or c.get("note") or ("流程变量条件" if fv else "SQL条件")]
+                if (sql or fv) else [])
             for v in vals:
                 items.append({"v": v, "dst": dst,
                               "lab": _cond_label(v, c.get("label") or c.get("note")),
-                              "op": op, "left": left, "field": field, "sql": sql})
+                              "op": op, "left": left, "right": right,
+                              "field": field, "sql": sql})
         if not items:
             continue
         # 写条件行：一个值 = 一条 jIdentity
         for i, it in enumerate(items, 1):
             rec = cond_blank()
-            if it.get("sql"):
+            if it.get("right") is not None:          # flowVar：右值也是流程变量
+                right = it["right"]
+            elif it.get("sql"):
                 right = {"type": "SQLVariable", "code": it["sql"], "name": "",
                          "desc": "SQL变量：【%s】" % it["sql"], "details": "Str"}
             else:
@@ -318,10 +355,11 @@ def build_conditions(form, steps, code_map, flow_id, start_id, redirect=None, ro
                 "leftVarType": it["left"]["type"], "leftVarCode": it["left"]["code"],
                 "leftVarName": it["left"]["name"], "leftDescription": it["left"]["desc"],
                 "leftDetailsType": it["left"]["details"],
-                "leftProbableType": it["left"]["details"],
+                "leftProbableType": it["left"].get("probable", it["left"]["details"]),
                 "rightVarType": right["type"], "rightVarCode": right["code"],
                 "rightVarName": right["name"], "rightDescription": right["desc"],
-                "rightDetailsType": right["details"], "rightProbableType": right["details"],
+                "rightDetailsType": right["details"],
+                "rightProbableType": right.get("probable", right["details"]),
             })
             conds_out.append(rec)
         # else 出口
@@ -502,6 +540,29 @@ SHUNT_CONVERG_OVERRIDES = {
     "isCanSignUp": False,
 }
 
+# 「自动节点」的参数组（802 政务发文 / 801 收文实测）：没有人工选择下一步，
+# 处理完自动往下走（`optStep=""`），因此除人员外与普通节点差一整组参数。
+# 与分流/合流那套接近，但 `selUserRange` 保留 1（801 的分发/阅知=1、802 指定用户=0），
+# `isCanDirectDelivery` 保持 False（802 实测）。
+AUTO_NODE_OVERRIDES = {
+    "singleApprove": 0,
+    "agreePercent": 0.0,
+    "selUserRange": 1,
+    "signUpInfluenceTrend": 2,
+    "unFinishedActive": 1,
+    "unFinishedNotify": 9,
+    "agentOneFinishedNotify": 9,
+    "agentOriginFinishedNotify": 9,
+    "agentUnFinishedNotify": 9,
+    "flowTriggerSetMode": 0,
+    "flowToNoticeMode": 1,
+    "flowToNoticeAttMode": 1,
+    "flowToNoticeFormMode": 1,
+    "flowToCirAttMode": 1,
+    "isCanAssist": False,
+    "isCanEntrust": False,
+}
+
 # 「例外出口」的名字特征：退回修改 / 终止 / 流程结束 —— 这些不是并行分支。
 _EXIT_WORDS = ("返回", "退回", "终止", "结束", "不同意", "作废", "撤销", "错误")
 
@@ -512,17 +573,20 @@ def _is_exit_branch(name, label=""):
     return any(w in text for w in _EXIT_WORDS)
 
 
-def business_next(draws, by_draw):
-    """业务上的「下一步」：跳过 分流/合流 这两个结构节点。
+def business_next(draws, by_draw, flatten=None):
+    """业务上的「下一步」：跳过 分流/合流 这两个结构节点，以及自动节点。
 
     平台导出件里 importantShunt（「同意执行」的默认目标）不写结构节点：
     保卫科负责人审批 → 分流 → 两个分支，写的是 "6,7"；人事科会签 → 合流 → 分管院领导，写的是 "8"。
+    802 政务发文的院领导签发 → 医院办公室编号及套红（自动节点）→ 知会/分发，
+    写的是 "13,14,15"——自动节点同样被跳过（`flatten` 传它的绘图号集合）。
     """
     out = []
     for t in draws or []:
         r = by_draw.get(t)
-        if r is not None and r.get("key") in ("shunt", "converg"):
-            for x in business_next(r.get("to") or [], by_draw):
+        if r is not None and (r.get("key") in ("shunt", "converg")
+                              or (flatten and t in flatten)):
+            for x in business_next(r.get("to") or [], by_draw, flatten):
                 if x not in out:
                     out.append(x)
         elif t not in out:
@@ -717,6 +781,19 @@ def build_steps(form, flow_id, step_base, con_base, part_base, web=None):
         lab = labels.pop((a, old), None)
         if lab and (a, new) not in labels:
             labels[(a, new)] = lab
+    # 自动节点：spec 节点写 "auto": true —— 无人工选择、处理完自动流转（802/801 实测）。
+    # 这类节点在平台里是绿色图标、optStep 为空串，importantShunt 要穿过它展平。
+    _auto_nodes = {}
+    for n in ((form.get("graph") or {}).get("nodes") or []):
+        if isinstance(n, dict) and n.get("auto"):
+            _auto_nodes[n["name"]] = n
+            if n.get("label"):
+                _auto_nodes.setdefault(n["label"], n)
+    for r in rows:
+        nd = _auto_nodes.get(r["name"]) or _auto_nodes.get(r.get("label") or "")
+        if nd:
+            r["auto"] = nd
+    auto_draws = {r["draw"] for r in rows if r.get("auto")}
     by_draw = {r["draw"]: r for r in rows}
     warns = []
     for _s, _m, _brs in _parallel:
@@ -740,27 +817,32 @@ def build_steps(form, flow_id, step_base, con_base, part_base, web=None):
         at = (meta["action_type"] if meta["action_type"] is not None
               else flow_types.TYPE_META["notice"]["action_type"])
         draw = r["draw"]
+        nd_auto = r.get("auto")
         prev = sorted({p["draw"] for p in rows if draw in (p.get("to") or [])})
         step = copy.deepcopy(defaults["step"])
-        icon = {"nodeStart": "green", "nodeEnd": "orange",
-                "nodeIsShunt": "green", "nodeToConverg": "green"}.get(node, "purple")
+        icon = ("green" if nd_auto else
+                {"nodeStart": "green", "nodeEnd": "orange",
+                 "nodeIsShunt": "green", "nodeToConverg": "green"}.get(node, "purple"))
         step.update({
             "FlowID": flow_id, "StepID": step_base + i, "DrawID": draw,
             "stepName": flow_types.label_of_node(node), "actualName": r.get("label") or r["name"],
             "node": node, "nodeGroup": node, "ActionTypeID": at,
-            "nodeIcon": "%s el-icon-success i ep:success-filled " % icon,
+            "nodeIcon": "%s el-icon-success i ep:success-filled%s"
+                        % (icon, "" if nd_auto else " "),
             "nodeStyle": "left:%dpx;top:%dpx;" % (int(r["x"]), int(r["y"])),
             "processTo": ",".join(str(t) for t in r["to"]),
             # processPrev 是「所有前驱」的绘图号，逗号分隔（平台导出件里汇聚点就是 3,5,6），
             # 只写第一条会让平台认为其它来线没接上。
             "processPrev": ",".join(str(p) for p in prev),
             # optStep：平台对所有非判断步骤都写 "1"（判断节点为空串）。
+            # 自动节点不让人选下一步，也是空串（802 医院办公室编号及套红实测）。
             # importantShunt：该步骤「同意执行」的默认目标 = 下一步的绘图号；
             # 多条出线按出线顺序逗号分隔（判断节点就是各分支），没有出线（结束）为空。
             # 这两个键缺了，平台导入后「同意执行」不会默认选中下一步，只会落到「结束」。
-            "optStep": "" if node in ("nodeJudge", "nodeIsShunt", "nodeToConverg") else "1",
-            # importantShunt 跳过分流/合流，写业务上的真正下一步（见 business_next）
-            "importantShunt": ",".join(str(t) for t in business_next(r["to"], by_draw)),
+            "optStep": "" if (node in ("nodeJudge", "nodeIsShunt", "nodeToConverg")
+                              or nd_auto) else "1",
+            # importantShunt 跳过分流/合流与自动节点，写业务上的真正下一步（见 business_next）
+            "importantShunt": ",".join(str(t) for t in business_next(r["to"], by_draw, auto_draws)),
             # 分流/合流与并行分支节点的 Shunt* 一组键（2026-11-27 平台实测样本）：
             #   分流   "" / shuntChildren=false / shuntLayer=0
             #   分支   ShuntFirstID=自身 / ShuntParentID=分流 / true / 1
@@ -780,6 +862,11 @@ def build_steps(form, flow_id, step_base, con_base, part_base, web=None):
             step.update(SHUNT_CONVERG_OVERRIDES)
             step["nodeIcon"] = "%s el-icon-success i ep:success-filled" % icon
             step.pop("note", None)
+        elif nd_auto:
+            # 自动节点：绿色图标 + 无人工选择的一整套参数（802/801 逐键比对）
+            step.update(AUTO_NODE_OVERRIDES)
+            if "autoSelUserRange" in nd_auto:
+                step["selUserRange"] = nd_auto["autoSelUserRange"]
         # 注意：importantShunt 不要 pop——平台导出件里每个步骤都有，值见上。
         # 开始/申请人/结束节点也要保留 note（真实导出件里是空串，键不能少）
         steps.append(step)
@@ -1164,9 +1251,10 @@ def patch_skeleton(base, form, steps, cons, parts, ids, conditions=None):
     # 平台导出件在 FlowSet / FlowSetVersion 上都有一个 note 键
     fe["FlowSet"].setdefault("note", "")
     fe["FlowSetVersion"].setdefault("note", "")
-    fe["FlowSetVersion"]["FlowID"] = str(flow_id)
-    fe["FlowSetVersion"]["TemplateID"] = str(tpl_id)
-    fe["FlowSetVersion"]["ID"] = str(ids["version_id"])
+    # 平台导出件里这几个 ID 都是数字（int），写成字符串导入时字段类型会对不上
+    fe["FlowSetVersion"]["FlowID"] = flow_id
+    fe["FlowSetVersion"]["TemplateID"] = tpl_id
+    fe["FlowSetVersion"]["ID"] = ids["version_id"]
     fe["FlowSetVersion"]["name"] = form["base"]
     # 视图绑定：默认视图 / 通知/待办/其他 都指到「主视图」（平台导出件即如此）
     for k in ("DefaultFormViewID", "NotifyAuthFormViewID",
@@ -1297,6 +1385,11 @@ def main(argv):
             T["mainTableName"] = old_main[:m.start()] + str(int(g) + 1).zfill(len(g))
         else:
             T["mainTableName"] = old_main
+    # 移动端字段绑定：oldTableKey 已在 build_mobile 里写好 KM 号，这里补上主表名
+    # （平台导出件里两者成对出现：oldTableKey=KM0001 / oldTableName=wx_..._Form_0000000099）
+    for el in (mobile or []):
+        if el.get("oldTableKey"):
+            el["oldTableName"] = T["mainTableName"]
     T["templateData"]["name"] = form["base"]
     T["templateData"]["TemplateID"] = a.template_id
     T["templateData"]["CDate"] = 1795332994980
@@ -1321,9 +1414,9 @@ def main(argv):
         tpl_str = json.dumps({"elements": [normalize_element(e) for e in mobile], "script": ""},
                              ensure_ascii=False, separators=(",", ":"))
     for v in T["templateViewList"]:
-        v["TemplateID"] = str(a.template_id)
+        v["TemplateID"] = a.template_id          # 平台里是 int
         is_main = str(v.get("isMain")).lower() == "true"   # 骨架里是布尔，不是字符串
-        v["ViewID"] = str(a.template_id + 700 + (1 if is_main else 2))
+        v["ViewID"] = a.template_id + 700 + (1 if is_main else 2)
         v["sheet"] = sheet_str
         v["template"] = tpl_str
         if is_main:
@@ -1408,6 +1501,14 @@ def main(argv):
         mtpl = json.loads(open(build_forms.MOBILE_TPL, "rb").read().decode("utf-8-sig"))
         hard = [x for x in validate_form.check_mobile(
             [strip_element(e) for e in els], mtpl) if not x.startswith("提示:")]
+        # 移动端字段绑定：移动控件没有 bindData，绑定靠 oldTableKey=KM00xx（平台三份导出件都填了）。
+        # 空着的话手机上填的值落不到表单里，而预览图看不出问题——必须硬校验。
+        unbound = [e["properties"].get("label") or "?" for e in els
+                   if e.get("type") not in ("label", "table")
+                   and not re.fullmatch(r"KM\d{4}", str(e.get("oldTableKey") or ""))]
+        if unbound:
+            hard.append("移动视图 %d 个控件没绑定字段（oldTableKey 空）：%s"
+                        % (len(unbound), "、".join(unbound[:5])))
         nsteps = len(back["FlowExportData"]["FlowStep"])
         ncond = len(back["FlowExportData"].get("StepCondition") or [])
 

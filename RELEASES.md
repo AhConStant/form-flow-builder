@@ -6,6 +6,27 @@
 - 次版本：新增能力、新增参考文档、兼容现有用法。
 - 修订号：缺陷修复、脚本稳定性、规则补充。
 
+## 1.3.15 - 2026-11-30
+
+解析用户提供的 **802 医院政务发文流程（2023 版）** 导出件后，修掉两处导出保真问题、
+补两项平台能力。这份件是**行政/政务发文的第一个实证**。
+
+- **移动视图字段绑定（缺陷）**：平台导出的移动控件没有 `bindData`，字段绑定全靠
+  `oldTableKey`（`KM00xx`）+ `oldTableName`（主表名）——802 30/30、801 25/25、党组发文 32/32 全填了，
+  我们一直写空串，等于**手机上填的值落不到表单**。改为生成时写入，并在自检里硬校验
+  （`移动视图 N 个控件没绑定字段`）。
+- **`FlowSetVersion` / `templateViewList` 的 ID 类型（缺陷）**：`FlowID` / `ID` / `TemplateID` / `ViewID`
+  平台是 **int**，我们写成字符串；改成 int，与四份导出件一致。
+- **自动节点**：新增 `graph.nodes[].auto: true`（可选 `autoSelUserRange`）。
+  导出后 `optStep=""`、绿色图标、`singleApprove=0` / `agreePercent=0` / `isCanAssist=false` 等
+  一整组参数（802 `医院办公室编号及套红`、801 `分发/阅知` 逐键比对）；上游 `importantShunt`
+  会穿过自动节点展平（802 院领导签发 → `13,14,15`）。
+- **判断条件支持流程变量**：`{"flowVar": {"left": "CreatedUserID", "op": "eq", "right": "InitiatorLeaderID"}}`
+  → `FlowVariable` + `<@#SYS://…@>`，与 802 导出件逐键一致；登记 5 个常用变量。
+- 文档：`flow-export.md` 新增「自动节点」「802 政务发文实证」两节并确认行政发文编码 `doc` + `24`；
+  `spec-format.md` 加 `auto` / `autoSelUserRange` / `flowVar`；`mobile-schema.md` 纠正
+  「oldTableKey 是空串」的错误描述并加校验第 10 条；`SKILL.md` 同步。
+
 ## 1.3.14 - 2026-11-30
 
 用户要求：**「09 流程不要分流合流」**。09 步骤表生成的流程不再插「分流(14) / 合流(15)」

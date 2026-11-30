@@ -690,3 +690,35 @@ Web 端有「选取」按钮，**移动端一个都没有**——`build_mobile()
 
 **验证**：重生成 + 自检 OK；`流程图_公文发文.png` 按导出包重绘，图上无「分流 / 合流」框，
 16 个节点（开始/申请人/判断×4/审批×5/通知×4/结束）。
+
+## P22 · 802 政务发文解析：移动绑定 / ID 类型 / 自动节点 / 流程变量条件（2026-11-30）
+
+**来源**：用户提供 `流程导出_802医院政务发文流程（2023版）_v1.0.json`（17 节点 / 28 连线 / 4 条件 / 19 Part）。
+
+**两处保真缺陷**
+
+1. **移动视图没绑定字段**：移动控件没有 `bindData`，绑定靠 `oldTableKey=KM00xx` + `oldTableName=主表名`。
+   802（30/30）、801（25/25）、党组发文（32/32）全部填了，我们一直写空串（`normalize_element` 硬写死）。
+   → `build_forms.build_mobile()` 写入 `oldTableKey`（`scell()` 同时把按钮自己的 KM 号登记进 `bind_of`）；
+   `build_export.normalize_element()` 保留；主表名在 `mainTableName` 定稿后统一补；
+   自检加硬校验（`label`/`table` 之外的控件必须 `KM\d{4}`）。
+2. **`FlowSetVersion.FlowID/ID/TemplateID`、`templateViewList[].TemplateID/ViewID` 类型**：
+   平台是 int，我们写的是字符串 → 全部改 int。
+
+**两项新能力**
+
+3. **自动节点**：`graph.nodes[].auto: true`（+ `autoSelUserRange`）→ `AUTO_NODE_OVERRIDES`
+   （`singleApprove=0`/`agreePercent=0`/`isCanAssist=false`/`flowToNotice*=1`/`signUpInfluenceTrend=2`…）、
+   `optStep=""`、绿色图标且**不带**尾空格；`business_next()` 增加 `flatten` 参数穿过自动节点。
+   实证：802 Draw19 `医院办公室编号及套红`（`selUserRange=0`，处理人写死在参与人）、
+   801 Draw4/5 `分发/阅知`（`selUserRange=1`）。
+4. **判断条件流程变量**：`conditions[].flowVar = {left, op, right}` → `FlowVariable` +
+   `<@#SYS://编码@>`，`DetailsType=IntUserID`、`ProbableType=Int`；`FLOW_VARS` 登记
+   `CreatedUserID`/`InitiatorLeaderID`/`CreatedDepID`/`TaskID`/`FlowID`。
+   802 用它做「是否科室主任本人拟稿」（发起人ID == 发起人领导ID），比角色 SQL 稳。
+
+**结论修正**：`defaultCommentBackfillMode` / `isRejectCommentFillBack` 是**逐节点**的，
+不是「公文要回填」——802 只有 1 个节点是 9/true，其余 0/false；801 全 9/true、403 全 0/false。
+
+**验证**：公文发文重生成，与改前逐键比对只差预期项（移动 template 串、4 个 ID 类型）；
+4 个 spec 回归全 OK；临时 spec 验证 auto + flowVar 输出与 802 逐键一致。

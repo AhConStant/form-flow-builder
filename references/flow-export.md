@@ -280,6 +280,62 @@ spec 侧写法见 `spec-format.md` 的「判断条件」；`build_export.build_c
 （用户 2026-11-30 截图指出）。spec 节点可写 `"autoHandle": {"appeared": false}` 单独关掉，
 短名 → 字段名的映射见 `build_export.AUTO_HANDLE_KEYS`。
 
+## 自动节点：没有人工选择的那一步（802 / 801 实测）
+
+平台上有一类节点只做通知/处理，**处理完自动往下走**，不让人选下一步。导出件里它和普通节点
+差一整组参数，`optStep` 是空串：
+
+| 键 | 普通节点 | 自动节点 |
+|---|---|---|
+| `optStep` | `"1"`（判断/自动为空串） | `""` |
+| `nodeIcon` | `purple el-icon-success i ep:success-filled `（**带**尾空格） | `green el-icon-success i ep:success-filled`（**不带**尾空格） |
+| `singleApprove` / `agreePercent` | 10 / 100.0 | 0 / 0.0 |
+| `selUserRange` | 1 | 0（指定用户，802）或 1（部门/角色范围，801 分发） |
+| `unFinishedActive` / `unFinishedNotify` | 0 / 0 | 1 / 9 |
+| `agentOneFinishedNotify` / `agentOriginFinishedNotify` / `agentUnFinishedNotify` | 0 | 9 |
+| `flowTriggerSetMode` | 1 | 0 |
+| `flowToNoticeMode` / `flowToNoticeAttMode` / `flowToNoticeFormMode` | 0 | 1 |
+| `flowToCirAttMode` | 0 | 1 |
+| `signUpInfluenceTrend` | 1 | 2 |
+| `isCanAssist` / `isCanEntrust` | true | false |
+
+样本：
+
+- 801 收文：`分发各院领导、责任科室`、`各院领导阅知、责任科室阅办`（`selUserRange=1`）；
+- 802 政务发文：`医院办公室编号及套红`（`selUserRange=0`，处理人写死在 `FlowParticipant` 里）。
+
+**`importantShunt` 要穿过自动节点展平**：802 的`院领导签发` → `医院办公室编号及套红`（自动）→ `知会 / 分发`，
+签发节点的 `importantShunt` 写 `"13,14,15"`，不含自动节点自己的绘图号（`build_export.business_next` 已处理）。
+
+spec 写法：节点加 `"auto": true`，需要指定用户时再加 `"autoSelUserRange": 0`。
+
+**别靠图标颜色判断**：党组发文整条流程 10 个节点全是绿色图标，但 `singleApprove=10` 是普通节点；
+颜色只是画布皮肤，**参数组才是语义**。
+
+## 802 政务发文（2023 版）实证 —— 行政/政务发文
+
+用户 2026-11-30 提供，17 节点 / 28 连线 / 4 条件 / 19 Part / 4 参与人 / **0 条 FlowFormSet** / 13 条书签。
+
+- **业务模块编码**：`modCode=modeCode=doc`、`FlowSetVersion.FlowKindID=24`（与党组发文同码）、`modeDes=wm`。
+  注意同一份文件里 `FlowSet.FlowKindID` 写的是 **17**（收文码）——**两处不一致平台也照收**，
+  以 `FlowSetVersion` 为准；生成器两处都写 24 更干净。
+- **流程形状**：开始 → 申请人 → 判断×4 → 审批×5 → 通知×5（其中 1 个是自动节点）→ 结束；
+  `院领导签发` → `医院办公室编号及套红`（自动）→ `知会院领导及申请科室` / `秘书分发并归档`
+  → 合并到 `申请人复核` → 回判断 3 或终止。
+- **4 条判断条件**：3 条是「常量 0 `lt` SQL 计数」，1 条是**流程变量对流程变量**
+  （`CreatedUserID eq InitiatorLeaderID` = 发起人就是科室负责人），比配角色 SQL 更稳。
+  同一份里 SQL 表名 `wmflowdoc` / `flowdoc` 混用，两种都能跑，沿用 `flowdoc`。
+- **`FlowStepPart` 比 `FlowStep` 多 2 条**（Draw17/18 是画布上删掉的节点），再次印证节点数只认 `FlowStep`。
+- **`defaultCommentBackfillMode` / `isRejectCommentFillBack` 是逐节点的**：802 只有
+  `医院办公室编号及套红` 是 `9 / true`，其余 18 条 `0 / false`；801 收文全部 `9 / true`，403 全部 `0 / false`。
+  **不是「公文要回填、普通表单不回填」**。
+- **表单**（30 个字段）：比我们的公文发文多 `发文字号`/`发文机关`/`签发人`（`selectUser`）/`成文日期`（`datepicker`），
+  没有独立附件控件（走流程附件），`抄送个人` 用 `selectUser` 多选而不是「文本 + 数据选取」。
+  `主办科室`/`协办科室`/`阅文科室` 三个控件的 `chkName`/`approveName` **缺失**（只有 `text="请输入"`）——
+  源数据本身的毛病，不是导出丢字段。
+- **13 条书签与我们的公文发文完全一致**（`Title`/`DocType`/`Urgent`/`UrgentID`/`Secret`/`SecretID`/`AttNum`/
+  `SendGov`/`CcGov`/`Keyword`/`Adjunct`/`UserName`/`CDate`）→ R32 的清单可用于行政发文。
+
 ## 画布坐标不是单列
 
 线性流程是 `left` 固定、`top` 每次 +120；一旦有分支就变成散点：
@@ -399,10 +455,11 @@ python scripts/build_export.py spec.json --base-export "流程导出_模板.json
 | `modCode` | `docRec` | **`doc`** | `wm` | **业务模块编码**（按导出件实证，别猜） |
 | `modeCode` | `docRec` | `doc` | `wm` | 同上，平台两处都读 |
 | `modeDes` | `wm` | `wm` | `wm` | 大类，公文固定 `wm` |
-| `FlowKindID` | `17` | **`24`** | `9` | 流程分类 ID：收文 17、党组发文 24、普通表单 9 |
+| `FlowKindID` | `17` | **`24`** | `9` | 流程分类 ID：收文 17、发文（党组/行政）24、普通表单 9 |
 
-> **`docSend` 是早期推断值，任何导出件里都没出现过，已废弃**。行政发文若与党组发文不同，
-> 需再拿一份该流程的导出件确认编码，不要凭对称关系猜。
+> **`docSend` 是早期推断值，任何导出件里都没出现过，已废弃**。
+> **行政/政务发文的编码已由 802 政务发文（2023 版）确认：也是 `doc` + `24`**，与党组发文同码；
+> 两者靠表单和流程本身区分，不靠 `modCode`。
 
 不写就落 `wm`/`9`，导入后流程挂在「通用」下，公文属性（文号/密级/主题词）列表里都不显示。
 

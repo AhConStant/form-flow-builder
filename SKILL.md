@@ -133,6 +133,12 @@ agent_created: true
   历史依据：平台实测只把两条线挂在一个节点上不认并行；但 09 的二选一出口和并行
   拓扑上无法区分（707 自动插实测 34 → 38 节点、多出两个坐标重合的合流），
   故一律不加。退回边（目标在上方、名字含返回/退回/终止）始终直连。
+- **自动节点**（`graph.nodes[].auto: true`）：平台里「处理完自动往下走、不让人选下一步」的节点
+  （801 收文的`分发`/`阅知`、802 政务发文的`医院办公室编号及套红`）。导出后 `optStep` 为空串、
+  绿色图标、`singleApprove=0` / `isCanAssist=false` 等一整组参数；上游节点的 `importantShunt`
+  会穿过它写业务上的下一步。**别用图标颜色判断**：党组发文整条流程都是绿图标但都是普通节点。
+- **判断条件支持流程变量**：`{"flowVar": {"left": "CreatedUserID", "op": "eq", "right": "InitiatorLeaderID"}}`
+  ——802 用「发起人 = 发起人领导」判断「科室主任本人拟稿」，比配角色 SQL 稳，不依赖角色名。
 - **「权限分配」（授权对象/监控权限/知会权限）不在流程导出 JSON 里**（R27），只能在平台里配；
   JSON 能带的权限只有附件权限（`FlowParticipant` + `FlowExtraOperation`，`tabCode=AttachAuthor`），生成器已自动写。
   别再花时间试图从导出件里反推那一页——逐键比对过，`FlowSet`/`FlowSetVersion`/`FlowSetVersionPart` 与平台完全一致，里面没有任何权限位。

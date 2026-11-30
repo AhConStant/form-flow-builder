@@ -499,12 +499,16 @@ def build_mobile(form, mby, require_all, bind_of=None):
             out.append(build_mobile_table(f, mby))
             continue
         if t == "selectData":
-            out.append(build_mobile_select_data(f, mby, bind_of))
+            e = build_mobile_select_data(f, mby, bind_of)
+            # 移动控件没有 bindData：字段绑定全靠 oldTableKey（主表字段编号 KM00xx）
+            e["oldTableKey"] = (bind_of or {}).get(e["properties"]["buttonName"], "")
+            out.append(e)
             continue
         e = copy.deepcopy(mby[t])
         e["id"] = str(uuid.uuid4())
         pr = e["properties"]
         lab = f["label"]
+        e["oldTableKey"] = (bind_of or {}).get(lab, "")   # 移动端靠它绑定主表字段
         pr["label"] = lab
         pr["isRequire"] = f.get("require", require_all)
         fl = field_flags(f)
@@ -549,7 +553,13 @@ def build_mobile(form, mby, require_all, bind_of=None):
 
 
 def platform_keys(e):
-    """平台导出的移动元素固定 9 个键：name 之后插 oldTableKey/oldTableName（空串）。"""
+    """平台导出的移动元素固定 9 个键：name 之后插 oldTableKey/oldTableName。
+
+    `oldTableKey` 是主表字段编号（KM00xx），**移动端的字段绑定全靠它**——
+    移动元素没有 bindData，这个键空着，手机上填的值就落不到表单里
+    （802 / 801 / 党组发文三份导出件里每个已绑字段都填了）。
+    表名 `oldTableName` 由导出流程统一补（要用最终的主表名）。
+    """
     res = {k: e.get(k) for k in ("children", "class", "icon", "id", "name")}
     res["oldTableKey"] = e.get("oldTableKey", "")
     res["oldTableName"] = e.get("oldTableName", "")
@@ -734,6 +744,8 @@ def build_web(form, wtpl, per_row, meta=None):
         }
         if merge:
             c["merge"] = merge
+        # 按钮自己也是一个字段（占一个 KM 号），移动端的 oldTableKey 要用它
+        bind_of.setdefault(btn, c["bindData"])
         return c
 
     def put(ri, cells):

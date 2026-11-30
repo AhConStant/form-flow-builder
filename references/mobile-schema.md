@@ -109,7 +109,11 @@ children, class, icon, id, name, properties, type
 
 **（B）平台回写件**
 
-- 顶层在 `name` 与 `properties` 之间插入 `oldTableKey`、`oldTableName`（普通控件都是空串）；
+- 顶层在 `name` 与 `properties` 之间插入 `oldTableKey`、`oldTableName`；
+- **这两个键就是移动端的字段绑定**（移动控件没有 `bindData`）：
+  `oldTableKey` = 主表字段编号 `KM00xx`，`oldTableName` = 主表名
+  （`wx_XXXXXXXX_Form_0000000099`）。802 政务发文 30/30、801 收文 25/25、党组发文 32/32 全部填了；
+  **留空 = 手机上填的值落不到表单里**，而预览图看不出来，2026-11-30 已改成生成时写入 + 自检硬校验。
 - `properties` 增加 `isBuildByCode: false`，同样按字母序重排。
 
 我们提交的 7 键 / 66 属性形态平台**照样收**。校验器已放行 `bindData`、`oldTableKey`、`oldTableName`、`isBuildByCode` 与上面 4 个可选属性键，属性只校验「基准键不缺 + 无臆造键 + 提示字母序」，不再要求与模板逐字节相同。
@@ -130,5 +134,7 @@ children, class, icon, id, name, properties, type
 7. `table` 的列不含 `class`/`icon`，且含 `showLabel`。
 8. `sn` 的 `snMode` = 元素自身 `id`；`inputNumDisplay` 的 `displayFormat` ∈ `{空, ￥, RMB}`。
 9. `selectData` 的 `label` = `buttonName`、`onlySelectData` = `true`、`selDataSet.dataMapping` 非空且 `MapField` 为 `KM00xx`。
+10. **字段绑定**：除 `label`（说明块）/`table`（重复表）外，每个元素的 `oldTableKey` 必须是 `KM00xx`、
+    `oldTableName` 必须是主表名 —— 移动端没有 `bindData`，绑定全靠这两个键。
 
 `scripts/validate_form.py` 已覆盖以上全部检查。
