@@ -6,6 +6,18 @@
 - 次版本：新增能力、新增参考文档、兼容现有用法。
 - 修订号：缺陷修复、脚本稳定性、规则补充。
 
+## 1.4.2 - 2026-12-03
+
+修安装脚本的备份位置：备份原本写在 `%USERPROFILE%\.workbuddy\skills\.backup\`，
+而**技能扫描器会递归读取 `skills` 下的每个 `SKILL.md`**，于是每装一次就多注册一个同名技能
+（实测累积到 6 个 `form-flow-builder` 条目）。
+
+- `scripts/common.ps1`：`$BackupRoot` 改到 `%USERPROFILE%\.workbuddy\skill-backups\`，
+  与扫描目录 `skills\` 并列而非嵌套；`install.ps1` / `rollback.ps1` 共用此路径，改一处即可。
+- 旧机器升级：手动把 `skills\.backup\*` 移到 `skill-backups\`（**移动，不要删**，回滚还要用）。
+  脚本不做自动迁移，避免误动用户目录。
+- 技能包内容未变，`SKILL_VERSION` 仍为 1.19.3。
+
 ## 1.4.1 - 2026-12-03
 
 补一条**解析阶段的硬规则**：源表是 Excel 时，控件类型要读单元格的下拉（数据验证），不能按表头语义猜。
