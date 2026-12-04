@@ -6,6 +6,25 @@
 - 次版本：新增能力、新增参考文档、兼容现有用法。
 - 修订号：缺陷修复、脚本稳定性、规则补充。
 
+## 1.5.0 - 2026-12-04
+
+### 新增 · 目标程序版本 20 / 30（必填）
+
+- `build_export.py` 新增 **`--version 20|30`（必填，不传直接报错）**：做流程前必须先确认版本。
+  - **20 = 旧版程序**：`TemplateData` 六字段全部转成 **JSON 字符串**、内部键 PascalCase、`FlowSetVersion`/视图 ID 为数字；旧版 `CopyTemplateByText` 直接按字符串读，对象/数组会抛 `Can not convert Object to String`。
+  - **30 = 新版程序**：保持原格式（对象/数组、camelCase），新版程序兼容对象。
+  - **重要口径**：20 与 30 **只有导入时的格式不同**；表单控件、条件隐藏、判断分支、节点、公式、权限等所有业务逻辑两版完全一致，以后新增功能也一律同时适用两版，只按目标版本选择导出格式。
+  - 文件名自动带 `_v20` / `_v30` 后缀，两个版本可共存不覆盖；自检 `unpack_td()` 同时兼容两种结构。
+
+### 修复 · 日期字段必须是 ISO 字符串
+
+- `FlowSet.CDate` / `FlowSetVersion.CDate` / `TemplateData.templateData.CDate` 从毫秒时间戳整数改为 `"YYYY-MM-DDTHH:MM:SS"` 字符串（键名大写 `CDate`）。毫秒整数会让 Newtonsoft.Json 抛 `JsonReaderException: Error reading date. Unexpected token: Integer`，整个流程导入失败。
+- 骨架三处占位改 ISO 字符串；`build_export` 生成时写当前时间；`validate_form.check_flow()` 把非 ISO / 小写 `cDate` 判 FAIL，流程导出 JSON 不再误报缺 BOM。
+
+### 变更
+
+- 本版本基于远端 1.4.3 合并本地 1.0.3 工作区补丁（20/30 版本切换 + 日期修复 + 配置守卫），保留 1.4.3 全部已有能力（StepCondition、分流合流、公文书签、自动节点等）。
+
 ## 1.4.3 - 2026-12-04
 
 把本地 `1.3.10`–`1.3.16` 与远端 `1.4.0`–`1.4.2` 两条线合并为一个统一基线（此前两边从 `1.3.9` 分叉）。

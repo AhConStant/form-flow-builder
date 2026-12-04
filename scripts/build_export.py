@@ -26,10 +26,12 @@
 """
 import argparse
 import copy
+import collections
 import json
 import os
 import re
 import sys
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_forms  # noqa: E402
@@ -1229,11 +1231,132 @@ def build_form_set(web, steps, flow_id, form=None, start_id=36000):
     return out
 
 
+# ---- 目标程序版本：20 = 旧版（平台原生格式）；30 = 新版（原格式）----
+# 20 版与 30 版**只有导入时的格式不同**：表单控件/隐藏/条件/判断/节点/公式等全部逻辑一模一样。
+# 20 版：TemplateData 六字段全部是 JSON 字符串、内部键 PascalCase、ID 数字；旧版
+#        CopyTemplateByText 直接把 TemplateData.* 当字符串读，传对象/数组会抛
+#        System.ArgumentException: Can not convert Object to String。
+# 30 版：TemplateData 各字段是对象/数组、内部键 camelCase；新版程序兼容对象。
+# 注意：30 只是先做的版本，并不代表旧版！用户 2026-12-01 16:38 明确纠正。
+def _now_str():
+    """平台 DateTime 字段必须是 ISO 字符串，不能是毫秒时间戳（Json.NET 会报读日期失败）。"""
+    return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _set_cdate(obj, value):
+    """兼容旧骨架里小写 cDate：原地改回平台的 CDate 并写入 ISO 字符串。"""
+    if "cDate" in obj and "CDate" not in obj:
+        renamed = {}
+        for k, v in obj.items():
+            renamed["CDate" if k == "cDate" else k] = v
+        obj.clear()
+        obj.update(renamed)
+    obj["CDate"] = value
+
+
+def unpack_td(back):
+    """自检用：不管 20 版（JSON 字符串）还是 30 版（对象），都还原成对象结构。"""
+    T = back["TemplateData"]
+
+    def view(v):
+        o = json.loads(v) if isinstance(v, str) else v
+        if o is None:
+            return {}
+        # 20 版内部键是 PascalCase（Template/Sheet），统一成 30 版小写键供自检复用
+        return {("template" if k.lower() == "template" else
+                 "sheet" if k.lower() == "sheet" else k): val
+                for k, val in o.items()}
+
+    views = json.loads(T["templateViewList"]) if isinstance(T["templateViewList"], str) else T["templateViewList"]
+    return view(T["mainView"]), [view(v) for v in views]
+
+
+def _as_json_str(v):
+    """把对象/数组按平台格式压成紧凑 JSON 字符串；已经是字符串的保持原样。"""
+    if isinstance(v, str):
+        return v
+    return json.dumps(v if v is not None else [], ensure_ascii=False, separators=(",", ":"))
+
+
+def _view_to_v20(v):
+    """mainView / templateViewList[] 的 17 键 PascalCase 映射。"""
+    if isinstance(v, str):
+        v = json.loads(v)
+    return {
+        "ViewID": int(v.get("ViewID", 0)),
+        "TemplateID": int(v.get("TemplateID", 0)),
+        "Dict": v.get("dict", ""),
+        "Type": "",
+        "Template": v.get("template", ""),
+        "Ver": v.get("ver", ""),
+        "Memo": v.get("memo", ""),
+        "IsMain": bool(v.get("isMain", False)),
+        "IsCurrent": bool(v.get("isCurrent", False)),
+        "IsDeleted": False,
+        "Sheet": v.get("sheet", ""),
+        "ExternalSource": v.get("externalSource", ""),
+        "InitDataSet": v.get("initDataSet", ""),
+        "ViewName": v.get("viewName", ""),
+        "IsPrint": bool(v.get("isPrint", False)),
+        "CopyViewID": int(v.get("copyViewId", 0)),
+        "IsDefault": bool(v.get("isDefault", False)),
+    }
+
+
+def to_v20(d):
+    """把流程包转成 20 版（旧版程序）平台原生格式；30 版不调用本函数。"""
+    T = d["TemplateData"]
+    td = T["templateData"]
+    if isinstance(td, str):
+        td = json.loads(td)
+    tpl = {
+        "TemplateID": int(td.get("TemplateID", 0)),
+        "Name": td.get("name", ""),
+        "Memo": "",
+        "Style": "",
+        "SortID": int(td.get("SortID", 0)),
+        "CDate": td.get("CDate", ""),
+        "IsDeleted": False,
+        "ClassID": int(td.get("ClassID", 0)),
+        "IsScope": bool(td.get("isScope", False)),
+        "SheetTablePC": int(td.get("SheetTablePC", 0)),
+        "IsFromFlow": bool(td.get("isFromFlow", True)),
+        "ScopeKey": td.get("scopeKey", ""),
+        "IsShowPrinted": bool(td.get("isShowPrinted", False)),
+        "ApproveFormat": "",
+        "ApproveSortType": int(td.get("approveSortType", 0)),
+        "DataBindTable": "",
+        "IsTextEllipsis": 0,
+    }
+    views = T["templateViewList"]
+    if isinstance(views, str):
+        views = json.loads(views)
+    # 按平台导出件的键顺序重排 TemplateData；六个字段全部是 JSON 字符串
+    d["TemplateData"] = collections.OrderedDict([
+        ("templateData", _as_json_str(tpl)),
+        ("mainView", _as_json_str(_view_to_v20(T["mainView"]))),
+        ("templateViewList", _as_json_str([_view_to_v20(v) for v in views])),
+        ("templatePrintViewList", _as_json_str(T.get("templatePrintViewList", []))),
+        ("mainTableName", T.get("mainTableName", "")),
+        ("docUsedBookmarkList", _as_json_str(T.get("docUsedBookmarkList", []))),
+        ("internalFieldList", _as_json_str(T.get("internalFieldList", []))),
+    ])
+    fsv = d["FlowExportData"]["FlowSetVersion"]
+    for k in ("FlowID", "ID", "TemplateID"):
+        if k in fsv and str(fsv[k]).isdigit():
+            fsv[k] = int(fsv[k])
+    return d
+
+
 def patch_skeleton(base, form, steps, cons, parts, ids, conditions=None):
     """在导出骨架上替换流程节点，并把各处 ID 改成新号段。"""
     d = copy.deepcopy(base)
     fe = d["FlowExportData"]
     flow_id, tpl_id = ids["flow_id"], ids["template_id"]
+    now = _now_str()
+    # 平台 DateTime 字段只认 ISO 字符串；毫秒时间戳会让 Newtonsoft.Json 导入失败。
+    _set_cdate(fe["FlowSet"], now)
+    _set_cdate(fe["FlowSetVersion"], now)
 
     fe["FlowID"] = flow_id
     fe["FlowStep"] = steps
@@ -1303,8 +1426,12 @@ def main(argv):
                     help="重复表名，可重复；单表直接给，多表写成 字段名=表名")
     ap.add_argument("--mobile-view", help="现成「(移动视图).txt」：原样嵌进包里，不重新生成表单")
     ap.add_argument("--web-view", help="现成「(Web视图).txt」：原样嵌进包里，不重新生成表单")
+    ap.add_argument("--version", dest="target_version", type=int, choices=(20, 30), default=None,
+                    help="【必填】目标程序版本：20=旧版(平台原生格式)，30=新版(原格式)；不传直接报错，先确认版本")
     ap.add_argument("--check", action="store_true", default=True, help="生成后自检（默认开）")
     a = ap.parse_args(argv)
+    if a.target_version is None:
+        ap.error("必须显式指定 --version 20 或 --version 30（做流程前先向用户确认版本）")
 
     spec = json.loads(open(a.spec, "rb").read().decode("utf-8-sig"))
     form = spec["forms"][0]
@@ -1392,7 +1519,7 @@ def main(argv):
             el["oldTableName"] = T["mainTableName"]
     T["templateData"]["name"] = form["base"]
     T["templateData"]["TemplateID"] = a.template_id
-    T["templateData"]["CDate"] = 1795332994980
+    _set_cdate(T["templateData"], _now_str())
     # 公文表单（配了 modCode）才是「流程生成的公文模板」；普通表单平台导出件里是 false
     T["templateData"]["isFromFlow"] = bool((form.get("modCode") or "").strip())
     # 公文业务模块的书签映射：表单字段 -> 公文属性（Title/DocType/Urgent…）
@@ -1427,8 +1554,17 @@ def main(argv):
     mv["template"] = tpl_str
     mv["sheet"] = sheet_str
 
+    # 20/30 只差导入格式：20 版转平台原生格式，30 版保持原格式。
+    # 表单控件/隐藏/条件/判断/节点/公式等逻辑两版完全一致。
+    if a.target_version == 20:
+        to_v20(d)
+        print("       - 版本 20（旧版程序）：TemplateData 六字段已转 JSON 字符串（平台原生格式）")
+    else:
+        print("       - 版本 30（新版程序）：保持原格式（对象/数组）")
+
     os.makedirs(out_dir, exist_ok=True)
     suffix = "_移动视图" if pending else ""
+    suffix = ("_v20" if a.target_version == 20 else "_v30") + suffix
     path = os.path.join(out_dir, "流程导出_%s_v1.0%s.json" % (form["base"], suffix))
     # 与平台导出件一致：紧凑单行、不转义中文
     open(path, "w", encoding="utf-8", newline="\n").write(
@@ -1472,15 +1608,15 @@ def main(argv):
         # 现成视图模式：不按本技能的键名规范挑刺（平台版本不同，键本来就不一样），
         # 只校验「嵌进去的和给的一模一样」——一个控件都不许被改写。
         back = json.load(open(path, encoding="utf-8"))
-        T2 = back["TemplateData"]
-        sheet_back = json.loads(T2["mainView"]["sheet"])
-        tpl_back = json.loads(T2["mainView"]["template"])
+        mv2, views2 = unpack_td(back)
+        sheet_back = json.loads(mv2["sheet"])
+        tpl_back = json.loads(mv2["template"])
         same_web = sheet_back == ext_web
         same_mob = tpl_back.get("elements") == ext_mobile["elements"]
         per_view = all(
             json.loads(v["sheet"]) == ext_web
             and json.loads(v["template"]).get("elements") == ext_mobile["elements"]
-            for v in T2["templateViewList"])
+            for v in views2)
         nsteps = len(back["FlowExportData"]["FlowStep"])
         nfs = len(back["FlowExportData"].get("FlowFormSet") or [])
         print("     自检：Web %d 行 / 移动 %d 控件 / 流程图 %d 节点 / 表单设置 %s"
@@ -1497,7 +1633,8 @@ def main(argv):
     if a.check:
         import validate_form
         back = json.load(open(path, encoding="utf-8"))
-        els = json.loads(back["TemplateData"]["mainView"]["template"])["elements"]
+        mv2, _views2 = unpack_td(back)
+        els = json.loads(mv2["template"])["elements"]
         mtpl = json.loads(open(build_forms.MOBILE_TPL, "rb").read().decode("utf-8-sig"))
         hard = [x for x in validate_form.check_mobile(
             [strip_element(e) for e in els], mtpl) if not x.startswith("提示:")]
@@ -1541,7 +1678,8 @@ def main(argv):
             print("     自检：移动 %d 控件 / 流程图 %d 节点 / 判断条件 %d 条  %s"
                   % (len(els), nsteps, ncond, "OK" if not hard else "FAIL"))
         else:
-            sheet = json.loads(back["TemplateData"]["mainView"]["sheet"])
+            mv2, _views2 = unpack_td(back)
+            sheet = json.loads(mv2["sheet"])
             hard += [x for x in validate_form.check_web(sheet, wtpl) if not x.startswith("提示:")]
             print("     自检：Web %d 行 / 移动 %d 控件 / 流程图 %d 节点 / 判断条件 %d 条  %s"
                   % (len([k for k in sheet["rows"] if k != "len"]), len(els), nsteps, ncond,

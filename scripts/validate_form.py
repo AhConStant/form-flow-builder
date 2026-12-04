@@ -70,12 +70,14 @@ BT_ALIAS = {"inputNum": {"inputnum", "inputnumdisplay"}}
 def load(path):
     raw = open(path, "rb").read()
     errs = []
-    if not raw.startswith(BOM):
-        errs.append("缺少 UTF-8 BOM 头（平台导入会中文乱码）")
     try:
         obj = json.loads(raw.decode("utf-8-sig"))
     except Exception as e:
         return None, errs + ["JSON 解析失败: %s" % e]
+    # 流程导出 JSON 按平台格式不带 BOM；只有移动/Web 视图 txt 要求 UTF-8 BOM。
+    is_flow = isinstance(obj, dict) and "FlowExportData" in obj
+    if not is_flow and not raw.startswith(BOM):
+        errs.append("缺少 UTF-8 BOM 头（平台导入会中文乱码）")
     if raw.startswith(BOM):
         body = raw[3:]
     else:
@@ -552,6 +554,38 @@ def check_web(obj, tpl):
     return errs
 
 
+def check_flow(obj):
+    """流程导出 JSON：DateTime 字段必须是 ISO 字符串，不能是毫秒时间戳。"""
+    errs = []
+    date_re = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+
+    def check_container(where, container):
+        if not isinstance(container, dict):
+            return
+        if "cDate" in container:
+            errs.append("%s 的日期键应写作 CDate（小写 cDate 不能带过平台）" % where)
+        if "CDate" not in container:
+            errs.append("%s 缺少 CDate 日期字段" % where)
+            return
+        v = container["CDate"]
+        if not isinstance(v, str) or not date_re.match(v):
+            errs.append("%s.CDate 必须是 'YYYY-MM-DDTHH:MM:SS' 字符串，实际=%r"
+                        % (where, v))
+
+    fe = obj.get("FlowExportData") or {}
+    check_container("FlowExportData.FlowSet", fe.get("FlowSet"))
+    check_container("FlowExportData.FlowSetVersion", fe.get("FlowSetVersion"))
+    tpl = obj.get("TemplateData") or {}
+    td = tpl.get("templateData")
+    if isinstance(td, str):
+        try:
+            td = json.loads(td)
+        except Exception:
+            td = None
+    check_container("TemplateData.templateData", td)
+    return errs
+
+
 def main(paths):
     mtpl = json.loads(open(os.path.join(TPL_DIR, "mobile_view_template.txt"), "rb")
                       .read().decode("utf-8-sig"))
@@ -564,6 +598,9 @@ def main(paths):
             if isinstance(obj, list):
                 errs += check_mobile(obj, mtpl)
                 kind = "移动视图"
+            elif isinstance(obj, dict) and "FlowExportData" in obj:
+                errs += check_flow(obj)
+                kind = "流程导出JSON"
             else:
                 errs += check_web(obj, wtpl)
                 kind = "Web视图"

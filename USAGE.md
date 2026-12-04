@@ -2,7 +2,7 @@
 
 把 Word/Excel 表格、截图或流程梳理文档里的表单，转成平台可导入的**移动视图 + Web 视图 JSON**，并附字段清单与流程节点清单。
 
-- 版本：1.19.1（2026-11-24）
+- 版本：1.19.5（2026-12-04）
 - 适用：Cordis / DSH 技能目录，也可单独用 Python 跑脚本
 
 ## 环境要求
@@ -36,7 +36,10 @@
 | 口令 | 命令 | 产出 | 不出 |
 |---|---|---|---|
 | **生成表单** | `build_forms.py` | **只有** `(移动视图).txt` + `(Web视图).txt` | 配置清单、流程图、导出 JSON（要清单加 `--notes`，要图单独跑 `build_flowchart.py`） |
-| **生成表单流程** | `build_export.py` | **只有一个** `流程导出_xxx_v1.0.json`（Web + 移动 + 流程图；骨架内置） | 任何 txt、配置清单 |
+| **生成表单流程** | `build_export.py --version 20\|30` | **只有一个** `流程导出_xxx_v1.0_v20.json` 或 `_v30.json`（Web + 移动 + 流程图；骨架内置） | 任何 txt、配置清单 |
+
+> **生成流程必须先确认版本**：`--version 20`（旧版程序，平台原生格式 = TemplateData 六字段 JSON 字符串 + PascalCase + 数字 ID）或 `--version 30`（新版程序，原格式 = 对象/数组）。不传直接报错。
+> **两版只有导入格式不同**：控件、隐藏、判断、条件、节点、公式等全部逻辑一模一样，功能更新一律同时适用两版，只按目标版本选导出格式。详见 `LOCAL_PATCHES.md` P24。
 
 ### 1. 没有重复表
 
@@ -52,7 +55,7 @@ python scripts/build_forms.py spec.json
 
 ```bash
 # 第一段：出「移动视图 + 流程图」的导出包（sheet 为空，退出码 3）
-python scripts/build_export.py spec.json
+python scripts/build_export.py spec.json --version 20   # 旧版程序（或 --version 30 新版）
 
 # 第二段：回填表名，只补 Web 视图这一份 sheet（单独导入同一个表单）
 python scripts/build_forms.py spec.json --table-name "字段名=wx_XXXX_Form_0000000123_0001" --web-only
