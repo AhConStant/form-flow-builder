@@ -6,6 +6,16 @@
 - 次版本：新增能力、新增参考文档、兼容现有用法。
 - 修订号：缺陷修复、脚本稳定性、规则补充。
 
+## 1.4.3 - 2026-12-04
+
+把本地 `1.3.10`–`1.3.16` 与远端 `1.4.0`–`1.4.2` 两条线合并为一个统一基线（此前两边从 `1.3.9` 分叉）。
+
+- **规则**：新增 **R33**（自动处理②：`FlowStepPart.isAppearedAuto=true`）；**R26 改口径**（09 流程默认不插分流/合流，仅 `forms[].shuntConverg:true` + 节点 `parallel:true` 双开关才插）。规则总数 34 → **35**（09 专用 20 / 通用 15）。
+- **能力**：`datetimepicker`（时间精确到时分，双端 17 类）；移动控件补 `oldTableKey`/`oldTableName` 绑定（原先写空串，手机填的值落不到表单）；自动节点 `graph.nodes[].auto`；判断条件流程变量 `flowVar`；`FlowSetVersion` / `templateViewList` 的 ID 改为 int。
+- **工具**：`build_flowchart.py --from-export` 补读 `FlowStepCon.note`，导出包重绘不再丢分支/执行动作文字。
+- **并入远端**：导入后补流程权限（`wmFlowCtl` + 两份 SQL，S1–S3）；Excel 源表先读下拉框再定控件；安装备份目录移出 `skills\` 扫描范围。
+- 技能包 `SKILL_VERSION` 1.19.3 → **1.19.4**。
+
 ## 1.4.2 - 2026-12-03
 
 修安装脚本的备份位置：备份原本写在 `%USERPROFILE%\.workbuddy\skills\.backup\`，
