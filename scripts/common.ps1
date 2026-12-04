@@ -5,7 +5,9 @@ $Script:RepoRoot = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 $Script:SkillName = 'form-flow-builder'
 $Script:WorkbuddySkillsDir = Join-Path $env:USERPROFILE '.workbuddy\skills'
 $Script:InstallDir = Join-Path $WorkbuddySkillsDir $SkillName
-$Script:BackupRoot = Join-Path $WorkbuddySkillsDir '.backup'
+# 备份必须放在 skills 目录**之外**：技能扫描器会递归读取 skills 下的每个 SKILL.md，
+# 备份留在 skills\.backup 里会被当成一个个独立技能注册（2026-12-03 实测：6 个同名条目）。
+$Script:BackupRoot = Join-Path $env:USERPROFILE '.workbuddy\skill-backups'
 
 function Get-LocalVersion {
     $versionFile = Join-Path $RepoRoot 'VERSION'
