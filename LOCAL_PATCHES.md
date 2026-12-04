@@ -722,3 +722,18 @@ Web 端有「选取」按钮，**移动端一个都没有**——`build_mobile()
 
 **验证**：公文发文重生成，与改前逐键比对只差预期项（移动 template 串、4 个 ID 类型）；
 4 个 spec 回归全 OK；临时 spec 验证 auto + flowVar 输出与 802 逐键一致。
+
+## P23 · `--from-export` 流程图补连线文字（2026-12-04）
+
+**问题**：用户复核合同会签流程图时指出「流程图还是有问题」——判断节点的分支文字、
+执行动作折叠名全都没画出来。原因：`build_flowchart.py --from-export` 只调
+`layout_from_steps(steps)` 读节点坐标和 `processTo`，没读 `FlowStepCon.note`；
+而 spec 路径会用 `edgeLabels` + `cond_labels` 填 `EDGE_LABELS`。两条渲染路径不一致。
+
+**补丁**：`scripts/build_flowchart.py` 的 `--from-export` 分支里，遍历 `FlowStepCon`，
+把非空 `note` 按 (源节点名, 目标节点名) 与 (DrawID, NextDrawID) 两种键写进
+`EDGE_LABELS` / `EDGE_LABEL_D`；先 `clear()` 避免多次调用残留。
+
+**验证**：合同会签导出包重绘 → SVG 从 44 个 text 增到 54 个，出现
+「3万以下 → 确定合同类型3万以下 / 20万以上(含20万) → 确定合同类型20万以上」、
+「【取反】 其他金额」等分支文字。

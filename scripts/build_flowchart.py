@@ -869,6 +869,21 @@ def main(argv):
         if not steps:
             raise ValueError("流程导出文件里没有 FlowStep：%s" % a.src)
         rows = layout_from_steps(steps)
+        # 导出包里的连线文字（FlowStepCon.note）：判断分支/执行动作折叠名都在这里。
+        # 不带进来图上就只剩光秃秃的线——2026-12-04 合同会签实测（用户指出）。
+        EDGE_LABELS.clear()
+        EDGE_LABEL_D.clear()
+        by_draw = {r["draw"]: r for r in rows}
+        for c in fe.get("FlowStepCon") or []:
+            note = (c.get("note") or "").strip()
+            if not note:
+                continue
+            sdraw, ddraw = int(c.get("DrawID") or 0), int(c.get("NextDrawID") or 0)
+            sn = (by_draw.get(sdraw) or {}).get("n", {}).get("name")
+            dn = (by_draw.get(ddraw) or {}).get("n", {}).get("name")
+            if sn and dn:
+                EDGE_LABELS[(sn, dn)] = note
+                EDGE_LABEL_D[(sdraw, ddraw)] = note
         if report_layout(rows):
             return 1
         svg = render_canvas(rows)
