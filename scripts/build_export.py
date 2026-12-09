@@ -1412,6 +1412,45 @@ def patch_skeleton(base, form, steps, cons, parts, ids, conditions=None):
     return d
 
 
+# ----------------------------- 流程权限 SQL -----------------------------
+# 平台导入只建表单和流程节点、不写 wmFlowCtl，导入后必须补权限（见 references/flow-permission.md）。
+# 这里按 sql/01 模板顺手生成一份填好流程名的脚本，省得每次手工改。
+SQL_TPL = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "..", "sql", "01_单个流程_流程权限新增.sql")
+SQL_LIKE_TOKEN = "N'%流程名关键词%'"
+
+
+def perm_keyword(base):
+    """流程名 → 兜底的「名字相近」查询关键词：去掉前导编号，取前 8 个字。"""
+    s = re.sub(r"^[0-9０-９]+", "", (base or "").strip())
+    return (s or (base or "").strip())[:8]
+
+
+def write_perm_sql(out_dir, form):
+    """生成可直接执行的权限 SQL：@FlowName 填流程名，兜底 LIKE 填关键词。
+
+    模板里没有 wmFlowCtl 的位置说明就跳过（返回 None），不影响主流程。
+    关键词可用 spec 的 forms[].permKeyword 覆盖。
+    """
+    tpl = os.path.normpath(SQL_TPL)
+    if not os.path.exists(tpl):
+        return None
+    text = open(tpl, "rb").read().decode("utf-8-sig")
+    name = form["base"]
+    kw = form.get("permKeyword") or perm_keyword(name)
+    text, n1 = re.subn(r"DECLARE @FlowName nvarchar\(400\) = N'[^']*';",
+                       lambda m: "DECLARE @FlowName nvarchar(400) = N'%s';" % name,
+                       text, count=1)
+    if not n1:                      # 模板被改过、找不到声明，就别产出半成品
+        return None
+    text = text.replace(SQL_LIKE_TOKEN, "N'%%%s%%'" % kw, 1)
+    text = text.replace("   单个流程 —— 流程权限（wmFlowCtl）新增脚本",
+                        "   %s —— 流程权限（wmFlowCtl）新增脚本" % name, 1)
+    path = os.path.join(out_dir, "%s_流程权限新增.sql" % name)
+    open(path, "wb").write(text.encode("utf-8-sig"))
+    return path
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="按流程导出格式打包（Web+移动+流程图）")
     ap.add_argument("spec")
@@ -1597,6 +1636,9 @@ def main(argv):
         print("     ! 这些判断没有条件规则（导入后要在平台手工配）：%s"
               % "、".join(uncovered))
     print("     -> %s" % path)
+    sql_path = write_perm_sql(out_dir, form)
+    if sql_path:
+        print("     -> %s（流程权限，导入后执行）" % sql_path)
 
     if pending:
         print("     ! 重复表未绑定：本次 JSON 只含【移动视图 + 流程图】，Web 视图留空")
