@@ -6,6 +6,25 @@
 - 次版本：新增能力、新增参考文档、兼容现有用法。
 - 修订号：缺陷修复、脚本稳定性、规则补充。
 
+## 1.5.3 - 2026-12-10
+
+把两条用户定的交付口径落进生成器与文档，导出包更贴近平台实际导出件。
+
+- **09 版流程默认不产出流程权限 SQL**：`build_export.py` 的 `write_perm_sql()` 改为按需调用，
+  新增开关 `--with-perm-sql`（默认关）。不加开关时既不写 `{流程名}_流程权限新增.sql`，也不打印提示；
+  交付只给导出包 JSON（+ 需要时的 spec）。`_run_all()` 的多流程行为同步（不再「N 个流程 N 份 SQL」）。
+- **导出包补上「打印权限」行**（`assets/flow_export_skeleton.json`）：在原有两条附件权限之外，新增成对的两行 ——
+  `FlowExtraOperation` 的 `tabCode="FormPrint"`（`FormPrintID=-1024`、`SortID=1`、`allowRange="All"`、
+  其余 `isCan*` 全 false、**不写 `authorAttCtl`**，与平台导出件逐键一致）与
+  `FlowParticipant` 的 `tabCode="ExtraOperation_FormPrint"`（`AllUser` / 所有人 / `SortID=1` / `isCanDel=false`）。
+- 修 `FlowExtraOperation.userRange` 的配对：原来写死「第 0 条→参与人 0、其余→参与人 1」，
+  现在改成按序号一一对应（`part_user + i`），第三条打印权限才能指到它自己的参与人行。
+- `SKILL.md`：权限章节改写为「默认不交 + `--with-perm-sql` 显式开启」；补附件/打印权限三对行的字段口径与
+  `userRange == FlowParticipant.ID` 的耦合铁律。
+- 自检：拿 209 真实导出件（平台导入后再导出）逐字段比对 —— `FlowParticipant` 3 行、`FlowExtraOperation` 3 行
+  去掉自增 ID 后**完全一致**，`userRange` 逐行指向正确的参与人行。
+- 技能包版本 1.19.7 → 1.19.8。
+
 ## 1.5.2 - 2026-12-09
 
 修 `build_export.py` 的多流程静默丢弃：它一直只取 `spec["forms"][0]`，

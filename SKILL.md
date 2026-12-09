@@ -142,7 +142,11 @@ agent_created: true
 - **判断条件支持流程变量**：`{"flowVar": {"left": "CreatedUserID", "op": "eq", "right": "InitiatorLeaderID"}}`
   ——802 用「发起人 = 发起人领导」判断「科室主任本人拟稿」，比配角色 SQL 稳，不依赖角色名。
 - **「权限分配」（授权对象/监控权限/知会权限）不在流程导出 JSON 里**（R27），只能在平台里配；
-  JSON 能带的权限只有附件权限（`FlowParticipant` + `FlowExtraOperation`，`tabCode=AttachAuthor`），生成器已自动写。
+  JSON 能带的权限只有**附件权限 + 打印权限**，两者都是 `FlowParticipant` + `FlowExtraOperation` 成对出现（生成器已自动写，共 3 对）：
+  - 附件权限 ×2：`tabCode=AttachAuthor`（所有人 / 流程发起人），`SortID=0`，`authorAttCtl="AllAtt"`；
+  - **打印权限 ×1：`tabCode=FormPrint`**，`FormPrintID=-1024`、`SortID=1`、`allowRange="All"`，开关（`isCanRead`/`isCanWrite`/`isCanUpLoad`/`isCanDown`/`isCanDelete`/`isCanToPDF`/`isWatermark`/`isCanClassified`）**全 false**，且**不写 `authorAttCtl` 这个键**（平台侧为 NULL）；
+    对应参与人行 `tabCode=ExtraOperation_FormPrint`、`partOptionCode=AllUser`、`partOptionName/description=所有人`、`SortID=1`、`isCanDel=false`。
+  - **耦合铁律**：`FlowExtraOperation.userRange` 必须等于对应 `FlowParticipant` 记录的 `ID`，一对一行，写错平台页面就空白。
   别再花时间试图从导出件里反推那一页——逐键比对过，`FlowSet`/`FlowSetVersion`/`FlowSetVersionPart` 与平台完全一致，里面没有任何权限位。
 - JSON 只承载**表单**（字段、控件、审批意见栏）。审批节点、审批人、条件分支在平台流程设计器里配。
   交付时在对话里把节点列清楚；要留档就加 `--notes` 出配置清单。
@@ -289,10 +293,15 @@ python scripts/validate_form.py "流程表单/01发文流程(Web视图).txt"
 - 需要目视核对布局时：`python scripts/render_web_preview.py "xxx(Web视图).txt"`（预览器只核对字段/布局/列宽，不还原边框，别用它反推样式）。
   移动端控件清单用 `python scripts/render_mobile_preview.py "xxx(移动视图).txt"` 出手机版预览（看有没有漏生成的控件）。
 
-## 导入后：补流程权限（必做）
+## 导入后：补流程权限（默认不交）
 
 平台导入只建表单和流程节点，**不写 `wmFlowCtl`**，流程会出现「没有流程权限」（列表里能看到、发起人打不开）。
 规则、字段模板与校验 SQL 见 `references/flow-permission.md`，脚本在 `sql/`。
+
+> **交付口径（2026-12-09 用户定）**：09 版流程**默认不生成、也不交付**流程权限 SQL。
+> `build_export.py` 产出的就是一份导出包 JSON（外加需要时的 spec）；确实要用时加 `--with-perm-sql` 才会多出一份
+> `{流程名}_流程权限新增.sql`。交付清单里**不要再写**「导入后跑权限脚本」，也不要把 SQL 顺手塞进交付目录。
+> 这条只管 `wmFlowCtl` 流程权限，**不影响**导出包里必须带的附件/打印权限行（见下条）。
 
 | 规则 | 口径 |
 |---|---|
@@ -300,10 +309,10 @@ python scripts/validate_form.py "流程表单/01发文流程(Web视图).txt"
 | S2 | 脚本不带 `USE`，执行前在 SSMS 选中目标库（sqlcmd 用 `-d`），可跨环境复用 |
 | S3 | 先插 `RoleID=-1`（仅 `ReadFlag=1`），再插 `RoleID=10`（`AdminFlag`/`WriteFlag`/`ReadFlag`=1）；按角色逐个判断、缺哪补哪，幂等 |
 
-- 单流程：**`build_export.py` 会自动生成** `{流程名}_流程权限新增.sql`（`@FlowName` 与兜底查询词都填好，直接能跑），
-  不用再手工改模板；要换关键词在 form 上写 `"permKeyword": "关键词"`。
+- 单流程（**需要时才用**）：`python scripts/build_export.py spec.json --version 30 --with-perm-sql`，
+  `@FlowName` 与兜底查询词都填好，直接能跑；要换关键词在 form 上写 `"permKeyword": "关键词"`。
 - 批量：`sql/02_全部流程_流程权限遍历补录.sql`，不带 name 条件；先看 ① 预览，再执行 ②，最后用 ③ 复核（正常每流程 2 条）。批量不做自动生成。
-- 交付表单/流程时提醒一句：**导入平台后要补流程权限**，并把自动生成的那份 SQL 一起交出去；权限数据不在导出 JSON 里（同 R27），只能走数据库。
+- 不加 `--with-perm-sql` 时脚本**完全不碰**这份 SQL：不写文件、不打印提示。
 
 ## 判断条件速查
 

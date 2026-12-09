@@ -1410,13 +1410,14 @@ def patch_skeleton(base, form, steps, cons, parts, ids, conditions=None):
     for i, op in enumerate(fe.get("FlowExtraOperation") or []):
         op["ID"] = ids["extra_op"] + i
         op["FlowID"] = flow_id
-        op["userRange"] = ids["part_user"] + (0 if i == 0 else 1)
+        # 骨架里参与人与权限行按顺序一一对应：附件-所有人 / 附件-发起人 / 打印-所有人
+        op["userRange"] = ids["part_user"] + i
     return d
 
 
 # ----------------------------- 流程权限 SQL -----------------------------
-# 平台导入只建表单和流程节点、不写 wmFlowCtl，导入后必须补权限（见 references/flow-permission.md）。
-# 这里按 sql/01 模板顺手生成一份填好流程名的脚本，省得每次手工改。
+# 平台导入只建表单和流程节点、不写 wmFlowCtl（见 references/flow-permission.md）。
+# 但 09 版流程**默认不交**这份 SQL（用户 2026-12-09 定的规矩），只有显式加 --with-perm-sql 才产出。
 SQL_TPL = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                        "..", "sql", "01_单个流程_流程权限新增.sql")
 SQL_LIKE_TOKEN = "N'%流程名关键词%'"
@@ -1457,7 +1458,7 @@ def _run_all(a, spec):
     """spec 里有多个流程时，逐个跑一遍单流程流水线。
 
     本脚本的主体只处理一个 form，所以这里按流程拆成临时 spec 再各跑一次：
-    N 个流程 → N 份「流程导出_*.json」+ N 份「*_流程权限新增.sql」，互不覆盖。
+    N 个流程 → N 份「流程导出_*.json」，互不覆盖（带 --with-perm-sql 时另各出一份权限 SQL）。
     `--table-name` / `--mobile-view` / `--web-view` 是单流程概念，多流程时直接报错。
     """
     forms = spec["forms"]
@@ -1503,12 +1504,14 @@ def main(argv):
     ap.add_argument("--version", dest="target_version", type=int, choices=(20, 30), default=None,
                     help="【必填】目标程序版本：20=旧版(平台原生格式)，30=新版(原格式)；不传直接报错，先确认版本")
     ap.add_argument("--check", action="store_true", default=True, help="生成后自检（默认开）")
+    ap.add_argument("--with-perm-sql", dest="with_perm_sql", action="store_true", default=False,
+                    help="额外产出 {流程名}_流程权限新增.sql；默认不出（09 版流程只交导出包 JSON）")
     a = ap.parse_args(argv)
     if a.target_version is None:
         ap.error("必须显式指定 --version 20 或 --version 30（做流程前先向用户确认版本）")
 
     spec = json.loads(open(a.spec, "rb").read().decode("utf-8-sig"))
-    if len(spec.get("forms") or []) > 1:          # 多流程：逐个出包 + 逐个出权限 SQL
+    if len(spec.get("forms") or []) > 1:          # 多流程：逐个出包（权限 SQL 见 --with-perm-sql）
         return _run_all(a, spec)
     form = spec["forms"][0]
     form.setdefault("require_all", spec.get("require_all", True))
@@ -1673,9 +1676,11 @@ def main(argv):
         print("     ! 这些判断没有条件规则（导入后要在平台手工配）：%s"
               % "、".join(uncovered))
     print("     -> %s" % path)
-    sql_path = write_perm_sql(out_dir, form)
-    if sql_path:
-        print("     -> %s（流程权限，导入后执行）" % sql_path)
+    # 权限 SQL 默认不出：09 版流程只交导出包 JSON（需要时用 --with-perm-sql 显式开启）
+    if getattr(a, "with_perm_sql", False):
+        sql_path = write_perm_sql(out_dir, form)
+        if sql_path:
+            print("     -> %s（流程权限，导入后执行）" % sql_path)
 
     if pending:
         print("     ! 重复表未绑定：本次 JSON 只含【移动视图 + 流程图】，Web 视图留空")
