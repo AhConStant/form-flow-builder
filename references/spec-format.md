@@ -2,6 +2,11 @@
 
 生成器的唯一输入。一份 spec 可含多个流程，一次产出全部文件。
 
+- `build_forms.py` 与 `build_export.py` **都支持多流程**：`forms` 里有几个就出几套
+  （流程包 `/` 视图各一份，`build_export` 还会各出一份 `{流程名}_流程权限新增.sql`）。
+- 但 `build_export` 的 `--table-name` / `--mobile-view` / `--web-view` 是**单流程**参数，
+  多流程 spec 配这几个会直接报错——那些场景请拆成多个 spec 分别跑。
+
 ```json
 {
   "output_dir": "流程表单",

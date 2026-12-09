@@ -30,7 +30,9 @@ import collections
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1451,6 +1453,39 @@ def write_perm_sql(out_dir, form):
     return path
 
 
+def _run_all(a, spec):
+    """spec 里有多个流程时，逐个跑一遍单流程流水线。
+
+    本脚本的主体只处理一个 form，所以这里按流程拆成临时 spec 再各跑一次：
+    N 个流程 → N 份「流程导出_*.json」+ N 份「*_流程权限新增.sql」，互不覆盖。
+    `--table-name` / `--mobile-view` / `--web-view` 是单流程概念，多流程时直接报错。
+    """
+    forms = spec["forms"]
+    if a.table_name or a.mobile_view or a.web_view:
+        raise ValueError("spec 里有 %d 个流程，不能配合 --table-name / --mobile-view / --web-view；"
+                         "请拆成多个 spec 分别生成" % len(forms))
+    tmpdir = tempfile.mkdtemp(prefix="ffb_spec_")
+    rc = 0
+    try:
+        for i, form in enumerate(forms, 1):
+            one = {k: v for k, v in spec.items() if k != "forms"}
+            one["forms"] = [form]
+            p = os.path.join(tmpdir, "spec_%02d.json" % i)
+            with open(p, "w", encoding="utf-8") as fp:
+                json.dump(one, fp, ensure_ascii=False, indent=2)
+            print("\n=== [%d/%d] %s ===" % (i, len(forms), form.get("base", "")))
+            argv = [p, "--version", str(a.target_version),
+                    "--flow-id", str(a.flow_id), "--template-id", str(a.template_id)]
+            for flag, val in (("--out", a.out), ("--base-export", a.base_export),
+                              ("--table", a.table)):
+                if val:
+                    argv += [flag, val]
+            rc = max(rc, main(argv))
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    return rc
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="按流程导出格式打包（Web+移动+流程图）")
     ap.add_argument("spec")
@@ -1473,6 +1508,8 @@ def main(argv):
         ap.error("必须显式指定 --version 20 或 --version 30（做流程前先向用户确认版本）")
 
     spec = json.loads(open(a.spec, "rb").read().decode("utf-8-sig"))
+    if len(spec.get("forms") or []) > 1:          # 多流程：逐个出包 + 逐个出权限 SQL
+        return _run_all(a, spec)
     form = spec["forms"][0]
     form.setdefault("require_all", spec.get("require_all", True))
     per_row = spec.get("fields_per_row", 2)
