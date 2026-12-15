@@ -30,7 +30,9 @@ import collections
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -64,7 +66,8 @@ AUTO_HANDLE_KEYS = {
 def load_node_defaults():
     """平台流程节点的完整默认键（FlowStep 200 / FlowStepPart 96），缺文件就退回精简版。"""
     try:
-        return json.loads(open(NODE_DEFAULTS, encoding="utf-8").read())
+        with open(NODE_DEFAULTS, encoding="utf-8") as fp:
+            return json.load(fp)
     except Exception:
         return {"step": {}, "part": {}}
 
@@ -1408,8 +1411,81 @@ def patch_skeleton(base, form, steps, cons, parts, ids, conditions=None):
     for i, op in enumerate(fe.get("FlowExtraOperation") or []):
         op["ID"] = ids["extra_op"] + i
         op["FlowID"] = flow_id
-        op["userRange"] = ids["part_user"] + (0 if i == 0 else 1)
+        # 骨架里参与人与权限行按顺序一一对应：附件-所有人 / 附件-发起人 / 打印-所有人
+        op["userRange"] = ids["part_user"] + i
     return d
+
+
+# ----------------------------- 流程权限 SQL -----------------------------
+# 平台导入只建表单和流程节点、不写 wmFlowCtl（见 references/flow-permission.md）。
+# 但 09 版流程**默认不交**这份 SQL（用户 2026-12-09 定的规矩），只有显式加 --with-perm-sql 才产出。
+SQL_TPL = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "..", "sql", "01_单个流程_流程权限新增.sql")
+SQL_LIKE_TOKEN = "N'%流程名关键词%'"
+
+
+def perm_keyword(base):
+    """流程名 → 兜底的「名字相近」查询关键词：去掉前导编号，取前 8 个字。"""
+    s = re.sub(r"^[0-9０-９]+", "", (base or "").strip())
+    return (s or (base or "").strip())[:8]
+
+
+def write_perm_sql(out_dir, form):
+    """生成可直接执行的权限 SQL：@FlowName 填流程名，兜底 LIKE 填关键词。
+
+    模板里没有 wmFlowCtl 的位置说明就跳过（返回 None），不影响主流程。
+    关键词可用 spec 的 forms[].permKeyword 覆盖。
+    """
+    tpl = os.path.normpath(SQL_TPL)
+    if not os.path.exists(tpl):
+        return None
+    text = open(tpl, "rb").read().decode("utf-8-sig")
+    name = form["base"]
+    kw = form.get("permKeyword") or perm_keyword(name)
+    text, n1 = re.subn(r"DECLARE @FlowName nvarchar\(400\) = N'[^']*';",
+                       lambda m: "DECLARE @FlowName nvarchar(400) = N'%s';" % name,
+                       text, count=1)
+    if not n1:                      # 模板被改过、找不到声明，就别产出半成品
+        return None
+    text = text.replace(SQL_LIKE_TOKEN, "N'%%%s%%'" % kw, 1)
+    text = text.replace("   单个流程 —— 流程权限（wmFlowCtl）新增脚本",
+                        "   %s —— 流程权限（wmFlowCtl）新增脚本" % name, 1)
+    path = os.path.join(out_dir, "%s_流程权限新增.sql" % name)
+    open(path, "wb").write(text.encode("utf-8-sig"))
+    return path
+
+
+def _run_all(a, spec):
+    """spec 里有多个流程时，逐个跑一遍单流程流水线。
+
+    本脚本的主体只处理一个 form，所以这里按流程拆成临时 spec 再各跑一次：
+    N 个流程 → N 份「流程导出_*.json」，互不覆盖（带 --with-perm-sql 时另各出一份权限 SQL）。
+    `--table-name` / `--mobile-view` / `--web-view` 是单流程概念，多流程时直接报错。
+    """
+    forms = spec["forms"]
+    if a.table_name or a.mobile_view or a.web_view:
+        raise ValueError("spec 里有 %d 个流程，不能配合 --table-name / --mobile-view / --web-view；"
+                         "请拆成多个 spec 分别生成" % len(forms))
+    tmpdir = tempfile.mkdtemp(prefix="ffb_spec_")
+    rc = 0
+    try:
+        for i, form in enumerate(forms, 1):
+            one = {k: v for k, v in spec.items() if k != "forms"}
+            one["forms"] = [form]
+            p = os.path.join(tmpdir, "spec_%02d.json" % i)
+            with open(p, "w", encoding="utf-8") as fp:
+                json.dump(one, fp, ensure_ascii=False, indent=2)
+            print("\n=== [%d/%d] %s ===" % (i, len(forms), form.get("base", "")))
+            argv = [p, "--version", str(a.target_version),
+                    "--flow-id", str(a.flow_id), "--template-id", str(a.template_id)]
+            for flag, val in (("--out", a.out), ("--base-export", a.base_export),
+                              ("--table", a.table)):
+                if val:
+                    argv += [flag, val]
+            rc = max(rc, main(argv))
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    return rc
 
 
 def main(argv):
@@ -1429,11 +1505,15 @@ def main(argv):
     ap.add_argument("--version", dest="target_version", type=int, choices=(20, 30), default=None,
                     help="【必填】目标程序版本：20=旧版(平台原生格式)，30=新版(原格式)；不传直接报错，先确认版本")
     ap.add_argument("--check", action="store_true", default=True, help="生成后自检（默认开）")
+    ap.add_argument("--with-perm-sql", dest="with_perm_sql", action="store_true", default=False,
+                    help="额外产出 {流程名}_流程权限新增.sql；默认不出（09 版流程只交导出包 JSON）")
     a = ap.parse_args(argv)
     if a.target_version is None:
         ap.error("必须显式指定 --version 20 或 --version 30（做流程前先向用户确认版本）")
 
     spec = json.loads(open(a.spec, "rb").read().decode("utf-8-sig"))
+    if len(spec.get("forms") or []) > 1:          # 多流程：逐个出包（权限 SQL 见 --with-perm-sql）
+        return _run_all(a, spec)
     form = spec["forms"][0]
     form.setdefault("require_all", spec.get("require_all", True))
     per_row = spec.get("fields_per_row", 2)
@@ -1597,6 +1677,11 @@ def main(argv):
         print("     ! 这些判断没有条件规则（导入后要在平台手工配）：%s"
               % "、".join(uncovered))
     print("     -> %s" % path)
+    # 权限 SQL 默认不出：09 版流程只交导出包 JSON（需要时用 --with-perm-sql 显式开启）
+    if getattr(a, "with_perm_sql", False):
+        sql_path = write_perm_sql(out_dir, form)
+        if sql_path:
+            print("     -> %s（流程权限，导入后执行）" % sql_path)
 
     if pending:
         print("     ! 重复表未绑定：本次 JSON 只含【移动视图 + 流程图】，Web 视图留空")

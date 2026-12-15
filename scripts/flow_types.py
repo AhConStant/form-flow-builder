@@ -10,7 +10,6 @@
 只有 审批(nodeApprove/ActionTypeID=2)、通知执行(nodeNotice/3)、执行动作(nodeAction/4)、
 条件判断(nodeJudge/6) 是实测到 node 编码的；其余类型平台编码未知，**按用户规则先落成通知执行**并给出告警。
 """
-import math
 import re
 
 # key -> 元信息

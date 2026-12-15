@@ -6,6 +6,93 @@
 - 次版本：新增能力、新增参考文档、兼容现有用法。
 - 修订号：缺陷修复、脚本稳定性、规则补充。
 
+## 1.5.4 - 2026-12-15
+
+合入本地技能目录相对仓库 1.5.0 的改动，并同步远端 1.5.1–1.5.3（权限 SQL 按需化 / 多流程 / 打印权限行）。
+
+### 新增 · Web 纵向合并块 `vblock`
+
+- `build_forms.py` 新增 `vblock` 类型：spec 用 `left`（`col`/`from`/`rows`/`text`/`align`）描述左侧纵向合并文字段，
+  `lines`（`label`/`type`/`ctrl_col`/`ctrl_span`/`height`）描述右侧逐行标签与控件，整块按平台模板还原。
+  典型场景：A 列说明跨多行、B 列分两段、C 列标签、D:F 控件。
+- `build_mobile` 遇到 `vblock` 时递归展开其 `lines` 里的控件，保证移动端不丢审批栏；
+  `label` 必须与 Web 的 `ccell` 键一致，否则 `oldTableKey` 绑不上。
+- 单行单列的 `left` 段不登记 merge（否则校验器要求 `merge:[0,0]` 而失败）。
+- `vblock` 已同步三处：类型白名单、Web 主循环、`ROW_TYPES`。
+
+### 新增 · 常驻批处理入口
+
+- `scripts/batch_build.py`：一次启动处理多份 spec（`forms` 出视图 txt、`export` 出流程 JSON），
+  绕开 Python 进程启动开销。实测新进程 0.384s/次、进程内 0.15ms/次，**2498 倍**；
+  产物与逐条命令行 md5 完全一致。
+
+### 新增 · 回归测试
+
+- `tests/test_regressions.py`（19 用例，标准库 unittest，无需额外依赖）：
+  覆盖 P1/P2/P3/P5/P9/P10 与 vblock 端到端，含属性测试（随机字段名不绑默认值、随机字段组合 Web 校验）。
+  测试当场发现并修复 3 个真 bug：vblock 移动端丢控件、单行单列误登记合并区、签字字段 `oldTableKey` 绑不上。
+
+### 修复 · 稳定性与冗余
+
+- `build_export.load_node_defaults()` 改用 `with open`，消除 ResourceWarning。
+- `render_web_preview.a1()` 改为复用 `validate_form.a1()`，删掉重复实现与只为它服务的 `import re`。
+- `build_forms.main()` 的 mobile_only 分支与公共结尾两段重复校验块合并到公共结尾。
+- `flow_types.py` 删除未使用的 `import math`。
+- 注释全部保留；AST 检测确认无剩余重复函数、无未用导入。
+
+### 验证
+
+- 19 用例全过；build_forms（web-only / mobile-only）、build_export 20/30、远端 1.5.3 的
+  `--with-perm-sql` 开关与多流程行为均端到端通过。
+- 技能包版本不变（1.19.8）；本仓库发布版 1.5.3 → 1.5.4。
+
+## 1.5.3 - 2026-12-10
+
+把两条用户定的交付口径落进生成器与文档，导出包更贴近平台实际导出件。
+
+- **09 版流程默认不产出流程权限 SQL**：`build_export.py` 的 `write_perm_sql()` 改为按需调用，
+  新增开关 `--with-perm-sql`（默认关）。不加开关时既不写 `{流程名}_流程权限新增.sql`，也不打印提示；
+  交付只给导出包 JSON（+ 需要时的 spec）。`_run_all()` 的多流程行为同步（不再「N 个流程 N 份 SQL」）。
+- **导出包补上「打印权限」行**（`assets/flow_export_skeleton.json`）：在原有两条附件权限之外，新增成对的两行 ——
+  `FlowExtraOperation` 的 `tabCode="FormPrint"`（`FormPrintID=-1024`、`SortID=1`、`allowRange="All"`、
+  其余 `isCan*` 全 false、**不写 `authorAttCtl`**，与平台导出件逐键一致）与
+  `FlowParticipant` 的 `tabCode="ExtraOperation_FormPrint"`（`AllUser` / 所有人 / `SortID=1` / `isCanDel=false`）。
+- 修 `FlowExtraOperation.userRange` 的配对：原来写死「第 0 条→参与人 0、其余→参与人 1」，
+  现在改成按序号一一对应（`part_user + i`），第三条打印权限才能指到它自己的参与人行。
+- `SKILL.md`：权限章节改写为「默认不交 + `--with-perm-sql` 显式开启」；补附件/打印权限三对行的字段口径与
+  `userRange == FlowParticipant.ID` 的耦合铁律。
+- 自检：拿 209 真实导出件（平台导入后再导出）逐字段比对 —— `FlowParticipant` 3 行、`FlowExtraOperation` 3 行
+  去掉自增 ID 后**完全一致**，`userRange` 逐行指向正确的参与人行。
+- 技能包版本 1.19.7 → 1.19.8。
+
+## 1.5.2 - 2026-12-09
+
+修 `build_export.py` 的多流程静默丢弃：它一直只取 `spec["forms"][0]`，
+写了多个流程时后面的**不报错、不提示，直接丢掉**（`build_forms.py` 支持多流程，两者行为不一致）。
+
+- `scripts/build_export.py`：`spec["forms"]` 多于 1 个时走 `_run_all()`，
+  按流程拆成临时 spec 逐个跑同一条流水线 —— **N 个流程 → N 份流程包 + N 份权限 SQL**，
+  文件名各按 `forms[].base`，互不覆盖。
+- 多流程时 `--table-name` / `--mobile-view` / `--web-view` 直接报错（这三个是单流程参数），
+  不再出现「给了参数却只作用于第一个流程」的错觉。
+- `references/spec-format.md`：补多流程口径与单流程参数的边界。
+- 技能包版本 1.19.6 → 1.19.7。
+
+## 1.5.1 - 2026-12-09
+
+把「导入后补流程权限」从手工步骤变成产物之一：以前每次都要拿 `sql/01` 模板改流程名，
+靠人记着做，换会话容易漏。
+
+- `scripts/build_export.py`：新增 `write_perm_sql()`。每次出流程包时，在同一输出目录多写一份
+  `{流程名}_流程权限新增.sql`，`@FlowName` 填成 `forms[].base`，兜底查询的 `LIKE` 关键词
+  按流程名自动截取（去掉前导编号取前 8 字），可直接执行。关键词可用 `forms[].permKeyword` 覆盖；
+  模板缺失或结构对不上时返回 `None`、不产出半成品，不影响主流程。
+- `sql/01_单个流程_流程权限新增.sql`：`@FlowID IS NULL` 分支由 `RAISERROR` 改为**列出名字相近的流程**
+  （`Name LIKE N'%流程名关键词%'`，生成时自动替换），名字对不上时不会静默失败。
+- `references/flow-permission.md`：第 4 节说明自动生成的口径与批量脚本不自动生成的原因。
+- `SKILL.md`：「导入后：补流程权限」改为交付时直接附上自动生成的 SQL。
+- 技能包版本 1.19.5 → 1.19.6。
+
 ## 1.5.0 - 2026-12-04
 
 ### 新增 · 目标程序版本 20 / 30（必填）

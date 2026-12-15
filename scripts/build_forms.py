@@ -486,8 +486,22 @@ def build_mobile(form, mby, require_all, bind_of=None):
     out = []
     for f in form["fields"]:
         t = f["type"]
-        if t in ("static", "blank"):
-            continue  # 纯 Web 静态说明（分节标题、表内注）/ 补位空格 移动端省略
+        if t in ("static", "blank", "vblock"):
+            # 纯 Web 静态说明/补位空格省略；vblock 是版式，其 lines 里的控件才要出移动端
+            if t == "vblock":
+                # vblock 是纯 Web 版式；其 lines 里的控件要在移动端出现，
+                # 递归调用本函数处理一个只含 lines 的临时 form（复用全部构造逻辑）。
+                lines = []
+                for line in (f.get("lines") or []):
+                    if line.get("type") in ("static", "blank"):
+                        continue
+                    lf = dict(line)
+                    # label 必须与 Web 端 ccell 用的键一致，否则 oldTableKey 绑不上
+                    lf["label"] = line.get("label") or "审批"
+                    lines.append(lf)
+                sub = {"base": form["base"], "title": form["title"], "fields": lines}
+                out.extend(build_mobile(sub, mby, require_all, bind_of))
+            continue
         if t not in mby:
             raise ValueError("[%s] 不支持的控件类型: %s（可选: %s）"
                              % (form["base"], t, "/".join(MOBILE_TYPES)))
@@ -900,6 +914,89 @@ def build_web(form, wtpl, per_row, meta=None):
                 fixed_heights[r] = max(fixed_heights.get(r, 0), int(f["height"]))
         cur[0] += 1
 
+    def place_vblock(f):
+        """纵向合并块：按平台模板整块还原（左列纵向合并文字 + 右侧逐行标签/控件）。
+
+        spec 形如：
+          {"type":"vblock", "left":[
+             {"col":0,"from":0,"rows":9,"text":"信息审核..."},
+             {"col":1,"from":0,"rows":5,"text":"经办人员负责人初审"},
+             {"col":1,"from":5,"rows":4,"text":"信息发布人"}],
+           "lines":[
+             {"label":"是否经信息把关系统审核","type":"select","options":["是","否"]},
+             {"label":"经办人员签字","type":"approve"},
+             {"label":"","type":"approve","ctrl_col":5}]}
+        `left[].from` = 从本块第几行起；`lines[].ctrl_col` 指定控件起始列（默认 3，占 D:F）。
+        """
+        left = f.get("left") or []
+        lines = f.get("lines") or []
+        n = len(lines)
+        if not n:
+            raise ValueError("[%s] vblock「%s」没有 lines" % (form["base"], f["label"]))
+
+        # 先给每个 left 段在锚点行写入带 merge 的格，覆盖行留无控件填充格
+        covers = {}                      # 行号 -> {列号: 样式}
+        anchors = {}                     # 行号 -> {列号: 合并锚点格}
+        for seg in left:
+            col = int(seg.get("col", 0))
+            start = int(seg.get("from", 0))
+            rows_n = int(seg.get("rows", 1))
+            span = int(seg.get("span", 1))
+            if start < 0 or start + rows_n > n:
+                raise ValueError("[%s] vblock「%s」左侧段超出 %d 行"
+                                 % (form["base"], f["label"], n))
+            r0 = cur[0] + start
+            anchor = {"style": styles_for(r0)[0], "text": seg.get("text") or ""}
+            if rows_n > 1 or span > 1:
+                anchor["merge"] = [rows_n - 1, span - 1]
+            if seg.get("align") == "center":
+                anchor["align"] = "center"
+            anchors.setdefault(r0, {})[col] = anchor
+            # 只有真正跨行/跨列才登记合并区（单行单列登记会让校验器要求 merge:[0,0]）
+            if rows_n > 1 or span > 1:
+                merges.append("%s%d:%s%d" % (col_letter(col), r0 + 1,
+                                             col_letter(col + span - 1), r0 + rows_n))
+            for dr in range(1, rows_n):
+                for dc in range(span):
+                    covers.setdefault(r0 + dr, {})[col + dc] = {"style": styles_for(r0 + dr)[0]}
+
+        for k, line in enumerate(lines):
+            r = cur[0] + k
+            lab_s, ctrl_s = styles_for(r)
+            cells = dict(covers.get(r, {}))
+            for col, cell in (anchors.get(r) or {}).items():
+                cells[col] = cell
+            t = line.get("type", "static")
+            ctrl_col = int(line.get("ctrl_col", 3))
+            ctrl_span = int(line.get("ctrl_span", ncols - ctrl_col))
+            # 标签格：写在控件左边一列（模板 C 列 = col 2，A/B 归 left 段）
+            lab_col = int(line.get("label_col", ctrl_col - 1))
+            if lab_col >= 0 and lab_col not in cells:
+                cells[lab_col] = {"style": lab_s, "text": line.get("label") or ""}
+            # 控件格
+            if t == "approve":
+                cc = ccell({"label": line.get("label") or "审批", "type": "approve",
+                            "placeholder": line.get("placeholder") or line.get("label") or "请审批"},
+                           ctrl_s, [0, ctrl_span - 1] if ctrl_span > 1 else None)
+                pass  # ccell 已把该审批框登记进 approves，勿重复添加
+            elif t == "static":
+                cc = {"style": ctrl_s, "text": line.get("text") or ""}
+            elif t in WEB_BTN:
+                fld = dict(line)
+                fld["label"] = line.get("label") or ""
+                fld["options"] = line.get("options") or []
+                cc = ccell(fld, ctrl_s, [0, ctrl_span - 1] if ctrl_span > 1 else None)
+            else:
+                raise ValueError("[%s] vblock 行类型 %s 不支持" % (form["base"], t))
+            if ctrl_span > 1:
+                cc["merge"] = [0, ctrl_span - 1]
+                merges.append("%s%d:%s%d" % (col_letter(ctrl_col), r + 1,
+                                             col_letter(ctrl_col + ctrl_span - 1), r + 1))
+            cells[ctrl_col] = cc
+            put(r, cells)
+            fixed_heights[r] = int(line.get("height") or (80 if t == "approve" else 42))
+        cur[0] += n
+
     def place_table(f):
         cols = f["columns"]
         if len(cols) > ncols:
@@ -971,6 +1068,11 @@ def build_web(form, wtpl, per_row, meta=None):
     i = 0
     while i < len(fields):
         f = fields[i]
+        if f.get("type") == "vblock":
+            flush_buf(buf)
+            place_vblock(f)
+            i += 1
+            continue
         if f.get("row"):
             key = f["row"]
             group = []
@@ -1224,7 +1326,7 @@ def main():
         expand_range_columns(form)                # 重复表列里的起止先拆两列（会改变列数）
         expand_ranges(form, table_ncols(form))    # 再按最终列数拆主表的时间范围
         for f in form["fields"]:
-            if f["type"] not in MOBILE_TYPES and f["type"] not in ("static", "blank", "selectData"):
+            if f["type"] not in MOBILE_TYPES and f["type"] not in ("static", "blank", "selectData", "vblock"):
                 raise ValueError("[%s] 字段「%s」类型非法: %s" % (form["base"], f["label"], f["type"]))
             if f["type"] == "table" and not f.get("columns"):
                 raise ValueError("[%s] 重复表「%s」缺少 columns（列定义）"
@@ -1336,14 +1438,8 @@ def main():
         return EXIT_WAIT_TABLE
 
     if a.mobile_only:
+        # 校验与 DONE 走下方公共结尾，避免两份完全相同的代码块
         print("\n仅生成移动视图（--mobile-only），未生成 Web 视图。")
-        print("DONE -> %s  (%d 个文件)" % (out_dir, len(produced)))
-        if not a.no_validate:
-            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-            import validate_form
-            print("\n=== 校验 ===")
-            return validate_form.main(produced)
-        return EXIT_OK
 
     if a.web_only:
         print("\n仅生成 Web 视图（--web-only）：移动视图沿用第一段产物，不重建、不覆盖。")
