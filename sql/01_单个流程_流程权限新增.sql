@@ -30,7 +30,13 @@ ORDER BY FlowID DESC;
 
 IF @FlowID IS NULL
 BEGIN
-    RAISERROR(N'未找到流程：%s（需满足 IsDeleted=0 / IsUse=1）', 16, 1, @FlowName);
+    PRINT N'未找到流程：' + @FlowName;
+    PRINT N'下面是名字相近的流程，请照抄 wmFlowSet.Name 后改 @FlowName 再跑：';
+    SELECT FlowID, Name, IsUse
+    FROM dbo.wmFlowSet
+    WHERE IsDeleted = 0 AND IsUse = 1
+      AND Name LIKE N'%流程名关键词%'      -- build_export 生成脚本时按流程名自动替换
+    ORDER BY FlowID DESC;
     RETURN;
 END;
 
