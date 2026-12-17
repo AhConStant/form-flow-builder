@@ -50,6 +50,7 @@ WEB_BTN = {
     "approve": ("approve", "approve"),
     "attachment": ("upload", "attachment"),
     "selectData": ("selectdata", "selectData"),
+    "htmlLabel": ("htmltext", "label"),   # HTML 超链接说明块
 }
 CELL_KEYS = {"style", "merge", "text", "buttonType", "bindData", "placeholder", "chkName",
              "approveName", "options", "required", "localDep", "showSign", "onlyShowSelected",
@@ -61,7 +62,9 @@ CELL_KEYS = {"style", "merge", "text", "buttonType", "bindData", "placeholder", 
              # Web 单元格上的公式/隐藏（与移动视图同名属性，按用户实测要求下沉到 Web）
              "autoCalc", "hideFormula", "isHidden",
              # 数据选取按钮（801 收文流程导出件）：按钮名 + 选取数据集
-             "buttonName", "selDataSet"}
+             "buttonName", "selDataSet",
+             # HTML 超链接说明块（label 格，215 重大手术导出件实证）
+             "htmlText"}
 
 # 平台在新版设计器里会把 inputNumDisplay 的 Web 按钮写成 inputnumdisplay（SheetType 仍是 inputNum）
 BT_ALIAS = {"inputNum": {"inputnum", "inputnumdisplay"}}

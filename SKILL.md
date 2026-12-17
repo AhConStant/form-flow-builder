@@ -81,6 +81,11 @@ agent_created: true
   该表列数 +1；多张重复表列数不齐时按加宽规则对齐最宽表。
 - 静态说明：**表格框内**的说明（表内注、分节标题）带四边框；**表格框外**、Word 正文里的「说明」段落必须无框（`variant: "plain"`，style 2），与 Word 版式一致。
 - **含换行或过长的说明逐行生成**，每行一个 `A:最后列` 合并行 + 行高，不要把多行塞进一个单元格。
+- **HTML 超链接说明块**（spec 字段 `type:"label"` + `html`）：源表里带 `<a href>` 的附件链接/内网文档，
+  **照抄 URL 原文**（不要改成纯文字）——Web 格写 `SheetType="label"` / `buttonType="htmltext"` /
+  `htmlText=<HTML>`（`text` 保留无标签纯文本），移动端 `description` 写同一段 HTML 且 `isHtmlStyle=true`；
+  两端都是**一整格、不按 `\n` 拆行**（215 重大手术导出件实证：R18 一格三行文字 + `bindData=KM0024`，
+  移动 label 的 `oldTableKey=KM0024`）。`label` 必占一个 KM 号，生成器已登记，别漏。
 - **说明段落两端都要出**：`label` 类型 = 移动端 label 控件（正文 `description` 换行）+ Web 端逐行静态行；`static` 只出 Web（分节标题、表内注、行内碎片）。
 - **带公式的字段用 spec 的 `calc` / `hideWhen` / `format` / `snFormula` 表达**，写法见 `references/formulas.md`：
   自动计算只支持 `input`/`inputNum`/`inputNumDisplay`（平台限制）；条件隐藏必须同时置初始 `isHidden`；

@@ -447,15 +447,22 @@ def build_mobile_table(f, mby):
     return e
 
 
-def build_mobile_label(f, mby):
-    """静态说明块（label 控件）：说明文字逐行写进 description，移动端也能看到说明。"""
+def build_mobile_label(f, mby, bind_of=None):
+    """静态说明块（label 控件）：说明文字写进 description，移动端也能看到说明。
+
+    `label` 在平台里占一个主表字段号（KM00xx），移动端靠 oldTableKey 绑它；
+    215 重大手术导出件实证：带 HTML 链接的「填写说明」oldTableKey=KM0024。
+    """
     e = copy.deepcopy(mby["label"])
     e["id"] = str(uuid.uuid4())
+    e["oldTableKey"] = (bind_of or {}).get(f["label"], "")
     pr = e["properties"]
     pr["label"] = f["label"]
     pr["isRequire"] = False
     pr["isHtmlStyle"] = True
-    text = str(f.get("text") or f["label"])
+    # 带 <a>/<br> 的说明用 html 原文（215 导出件实证：description 里就是 HTML 片段）；
+    # 否则用纯文本。isHtmlStyle 已为 true，两种都能在移动端正确渲染。
+    text = str(f.get("html") or f.get("text") or f["label"])
     pr["description"] = text if text.endswith("\n") else text + "\n"
     return e
 
@@ -492,7 +499,7 @@ def build_mobile(form, mby, require_all, bind_of=None):
             raise ValueError("[%s] 不支持的控件类型: %s（可选: %s）"
                              % (form["base"], t, "/".join(MOBILE_TYPES)))
         if t == "label":
-            out.append(build_mobile_label(f, mby))
+            out.append(build_mobile_label(f, mby, bind_of))
             continue
         if t == "table":
             f["_base"] = form["base"]
@@ -780,8 +787,6 @@ def build_web(form, wtpl, per_row, meta=None):
         但平台按**表单字段顺序**发 bindData 号，所以它必须占一个号，否则后面
         的审批栏整体前移一位（实测：说明块占 KM0004，科室考核意见应为 KM0005）。
         """
-        if f["type"] == "label":
-            nb()
         variant = f.get("variant") or "note"
         if variant == "plain":
             st = S_PLAIN          # 无框：与 Word 正文里的「说明」一致（不在表格框内）
@@ -790,12 +795,36 @@ def build_web(form, wtpl, per_row, meta=None):
         else:
             st = S_STATIC
         text = f.get("text") or f["label"]
+        html = f.get("html") or (text if f.get("type") == "label" else "")
+        is_html = bool(html) and ("<a" in str(html).lower() or "<br" in str(html).lower())
+        km = nb() if f["type"] == "label" else None   # label 必占一个 KM 号（有无链接都占）
+        if f["type"] == "label":
+            bind_of.setdefault(f["label"], km)        # 移动端 label 靠 oldTableKey 绑这个号
         chars_per_line = max(10, (ncols * 150 - 24) // 12)
+        if is_html:
+            # HTML 超链接说明块：照平台导出件，**整块一格**（不按 \n 拆行），
+            # text 是带换行的纯文本，htmlText 才是带 <a> 的 HTML 片段。
+            r = cur[0]
+            cell = {
+                "style": st, "text": str(text),
+                "merge": [0, last],
+                "buttonType": "htmltext", "SheetType": "label", "bindData": km,
+                "required": False, "showSign": False,
+                "onlyShowSelected": False, "onlySelectData": False,
+                "htmlText": html if html.endswith("\n") else html + "\n",
+            }
+            put(r, {0: cell})
+            merges.append("A%d:%s%d" % (r + 1, col_letter(last), r + 1))
+            visual = max(1, -(-len(str(text)) // chars_per_line))
+            rows[str(r)]["height"] = max(60, 8 + 20 * visual)
+            cur[0] += 1
+            return
         parts = str(text).split("\n")
         line_heights = f.get("lineHeights") or []
         for idx, line in enumerate(parts):
             r = cur[0]
-            put(r, {0: {"style": st, "text": line, "merge": [0, last]}})
+            cell = {"style": st, "text": line, "merge": [0, last]}
+            put(r, {0: cell})
             merges.append("A%d:%s%d" % (r + 1, col_letter(last), r + 1))
             visual = max(1, -(-len(line) // chars_per_line))
             if len(parts) > 1 or visual > 1:

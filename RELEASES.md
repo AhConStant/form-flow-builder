@@ -6,6 +6,25 @@
 - 次版本：新增能力、新增参考文档、兼容现有用法。
 - 修订号：缺陷修复、脚本稳定性、规则补充。
 
+## 1.5.4 - 2026-12-17
+
+新增「HTML 超链接说明块」能力。依据平台导出件 `流程导出_215重大_特殊手术审批表_v1.0.json`
+逐字段反推：带 `<a href>` 的说明在 Web 与移动端各存一份，且都是**一整块、不按换行拆行**。
+
+- `scripts/build_forms.py`：
+  - spec 的 `label` 字段新增 `html`（带 `<a>` / `<br>` 的 HTML 片段，缺省取 `text`）。
+  - Web 端：含 HTML 时整块一格，落 `SheetType="label"` / `buttonType="htmltext"` /
+    `htmlText=<HTML>`，`text` 保留纯文本多行（照 215 导出件的 R18）。
+  - 移动端：`description` 用 HTML 原文（原先用纯文本），`isHtmlStyle=true` 不变。
+  - 修 `label` 的 `oldTableKey`：原来空，现在登记它占的 KM 号（平台按字段顺序发号，
+    215 导出件实证 `oldTableKey=KM0024`）→ 导入后说明块绑定正确。
+- `scripts/validate_form.py`：`CELL_KEYS` 加 `htmlText`，`WEB_BTN` 加 `htmlLabel`
+  (`buttonType=htmltext` / `SheetType=label`) 映射，校验不再报臆造键。
+- 典型用法（内网附件链接）：
+  `{"label":"备注","type":"label","text":"纯文本…","html":"…<a href='http://…/x.doc'>x.doc</a>…"}`
+- 自检：医疗器械借调申请重生成，Web 9 行 / 移动 13 控件 / 12 节点，OK；
+  Web `htmlText` 与移动 `description` 都含完整 `<a>`，`oldTableKey=KM0013` 对齐。
+
 ## 1.5.3 - 2026-12-10
 
 把两条用户定的交付口径落进生成器与文档，导出包更贴近平台实际导出件。
