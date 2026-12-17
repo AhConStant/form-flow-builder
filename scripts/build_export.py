@@ -66,7 +66,8 @@ AUTO_HANDLE_KEYS = {
 def load_node_defaults():
     """平台流程节点的完整默认键（FlowStep 200 / FlowStepPart 96），缺文件就退回精简版。"""
     try:
-        return json.loads(open(NODE_DEFAULTS, encoding="utf-8").read())
+        with open(NODE_DEFAULTS, encoding="utf-8") as fp:
+            return json.load(fp)
     except Exception:
         return {"step": {}, "part": {}}
 

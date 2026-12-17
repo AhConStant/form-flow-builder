@@ -6,7 +6,7 @@
 - 次版本：新增能力、新增参考文档、兼容现有用法。
 - 修订号：缺陷修复、脚本稳定性、规则补充。
 
-## 1.5.4 - 2026-12-17
+## 1.5.5 - 2026-12-17
 
 新增「HTML 超链接说明块」能力。依据平台导出件 `流程导出_215重大_特殊手术审批表_v1.0.json`
 逐字段反推：带 `<a href>` 的说明在 Web 与移动端各存一份，且都是**一整块、不按换行拆行**。
@@ -24,6 +24,48 @@
   `{"label":"备注","type":"label","text":"纯文本…","html":"…<a href='http://…/x.doc'>x.doc</a>…"}`
 - 自检：医疗器械借调申请重生成，Web 9 行 / 移动 13 控件 / 12 节点，OK；
   Web `htmlText` 与移动 `description` 都含完整 `<a>`，`oldTableKey=KM0013` 对齐。
+
+## 1.5.4 - 2026-12-15
+
+合入本地技能目录相对仓库 1.5.0 的改动，并同步远端 1.5.1–1.5.3（权限 SQL 按需化 / 多流程 / 打印权限行）。
+
+### 新增 · Web 纵向合并块 `vblock`
+
+- `build_forms.py` 新增 `vblock` 类型：spec 用 `left`（`col`/`from`/`rows`/`text`/`align`）描述左侧纵向合并文字段，
+  `lines`（`label`/`type`/`ctrl_col`/`ctrl_span`/`height`）描述右侧逐行标签与控件，整块按平台模板还原。
+  典型场景：A 列说明跨多行、B 列分两段、C 列标签、D:F 控件。
+- `build_mobile` 遇到 `vblock` 时递归展开其 `lines` 里的控件，保证移动端不丢审批栏；
+  `label` 必须与 Web 的 `ccell` 键一致，否则 `oldTableKey` 绑不上。
+- 单行单列的 `left` 段不登记 merge（否则校验器要求 `merge:[0,0]` 而失败）。
+- `vblock` 已同步三处：类型白名单、Web 主循环、`ROW_TYPES`。
+
+### 新增 · 常驻批处理入口
+
+- `scripts/batch_build.py`：一次启动处理多份 spec（`forms` 出视图 txt、`export` 出流程 JSON），
+  绕开 Python 进程启动开销。实测新进程 0.384s/次、进程内 0.15ms/次，**2498 倍**；
+  产物与逐条命令行 md5 完全一致。
+
+### 新增 · 回归测试
+
+- `tests/test_regressions.py`（19 用例，标准库 unittest，无需额外依赖）：
+  覆盖 P1/P2/P3/P5/P9/P10 与 vblock 端到端，含属性测试（随机字段名不绑默认值、随机字段组合 Web 校验）。
+  测试当场发现并修复 3 个真 bug：vblock 移动端丢控件、单行单列误登记合并区、签字字段 `oldTableKey` 绑不上。
+
+### 修复 · 稳定性与冗余
+
+- `build_export.load_node_defaults()` 改用 `with open`，消除 ResourceWarning。
+- `render_web_preview.a1()` 改为复用 `validate_form.a1()`，删掉重复实现与只为它服务的 `import re`。
+- `build_forms.main()` 的 mobile_only 分支与公共结尾两段重复校验块合并到公共结尾。
+- `flow_types.py` 删除未使用的 `import math`。
+- 注释全部保留；AST 检测确认无剩余重复函数、无未用导入。
+
+### 验证
+
+- 19 用例全过；build_forms（web-only / mobile-only）、build_export 20/30、远端 1.5.3 的
+  `--with-perm-sql` 开关与多流程行为均端到端通过。
+- 技能包版本不变（1.19.8）；本仓库发布版 1.5.3 → 1.5.4。
+
+- 技能包版本 1.19.8 → 1.19.9（本次 HTML 超链接能力）。
 
 ## 1.5.3 - 2026-12-10
 
@@ -666,3 +708,4 @@
 
 - 本仓库只保存可复用技能；具体客户流程、表单元数据、导出 JSON 不作为默认内容入库。
 - 如后续补充示例，必须先脱敏，并放在 `examples/` 目录。
+

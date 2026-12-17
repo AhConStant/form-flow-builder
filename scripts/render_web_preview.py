@@ -12,7 +12,6 @@ Web 视图 JSON -> PNG 预览（仅用于目视核对布局，不是平台真实
 """
 import json
 import os
-import re
 import sys
 
 DEFAULT_COL_W = 100
@@ -31,15 +30,8 @@ def load_font(size=12):
     return ImageFont.load_default()
 
 
-def a1(ref):
-    m = re.fullmatch(r"([A-Z]+)(\d+)", ref.strip())
-    if not m:
-        raise ValueError("非法单元格引用: %s" % ref)
-    col = 0
-    for ch in m.group(1):
-        col = col * 26 + (ord(ch) - 64)
-    return int(m.group(2)) - 1, col - 1
-
+# a1() 统一用 validate_form.a1（同一份实现，避免两处维护）——保留导入别名供下方调用
+from validate_form import a1  # noqa: E402
 
 def render(src, dst=None):
     try:
